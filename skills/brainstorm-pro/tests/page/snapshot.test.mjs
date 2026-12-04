@@ -53,13 +53,13 @@ describe('page snapshots', () => {
   it('the interview page opened as a file', async () => {
     const out = dir + '/interview/round.html';
     assert.equal(render(writeRound(outDir('snapshot/interview')), out).code, 0);
-    await snap('interview', 'file://' + out, `!!document.querySelector('#card-q02')`, false);
+    await snap('interview', 'file://' + out, READY.interview, false);
   });
 
   it('the interview page served', async () => {
     const d = outDir('snapshot/interview-served');
     const s = serve(writeRound(d), d + '/round.html');
-    try { await snap('interview-served', await s.url, `!!document.querySelector('#card-q02')`, false); } finally { s.kill(); }
+    try { await snap('interview-served', await s.url, READY.interview, false); } finally { s.kill(); }
   });
 
   it('the read-only document', async () => {

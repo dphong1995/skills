@@ -1,9 +1,7 @@
-import { $, after, btnCls, CALLOUT, el, KEY_HINT, KEY_HINT_SHIFT, kbd, LIST, NOTE_BTN, RING, TEXTAREA } from './dom.js';
-import { esc, plain } from './strings.js';
-import { extLang } from './code.js';
-import { openFile } from './viewer.js';
-import { codeSpan } from './text.js';
-import { codeBlock, loadScript, mermaidBlock } from './blocks.js';
+import { $, after, btnCls, CALLOUT, el, KEY_HINT, KEY_HINT_SHIFT, kbd, NOTE_BTN, RING, TEXTAREA } from './dom.js';
+import { plain } from './strings.js';
+import { decorate, loadMarked, markedParser } from './markdown.js';
+import { codeBlock, mermaidBlock } from './blocks.js';
 import { CARD, copyText, fabMsg, fit, main, out, postText, say, sendMode, storage } from './fab.js';
 import { imageInput, images, imageStrip, imgLines } from './images.js';
 import { passages } from './passages.js';
@@ -78,38 +76,6 @@ export const docPage = (doc) => {
   const changeBadge = (key) => ((ch.changed || []).includes(key) ? el('span', { class: 'badge badge-xs badge-warning badge-soft', text: t('edited') })
     : (ch.added || []).includes(key) ? el('span', { class: 'badge badge-xs badge-success badge-soft', text: t('added') }) : null);
 
-  // marked's HTML gets the page's classes; file paths and links to embedded files open in the viewer, other relative links are dropped.
-  const decorate = (root) => {
-    for (const a of root.querySelectorAll('a')) {
-      const href = a.getAttribute('href') || '';
-      const abs = D.links && D.links[href];
-      a.className = 'link link-primary';
-      if (abs) a.addEventListener('click', (e) => { e.preventDefault(); openFile(abs, extLang(abs)); });
-      else if (/^(https?:|mailto:)/i.test(href)) { a.target = '_blank'; a.rel = 'noopener'; }
-      else if (!href.startsWith('#')) a.removeAttribute('href');
-    }
-    for (const c of root.querySelectorAll('code')) if (!c.closest('pre')) c.replaceWith(codeSpan(c.textContent));
-    for (const p of root.querySelectorAll('pre')) {
-      const c = p.querySelector('code') || p;
-      const lang = (/language-([\w-]+)/.exec(c.className) || [])[1];
-      p.replaceWith(lang === 'mermaid' ? mermaidBlock({ text: c.textContent }) : codeBlock({ text: c.textContent.replace(/\n$/, ''), lang }));
-    }
-    for (const l of root.querySelectorAll('ul, ol')) {
-      l.className = LIST + (l.tagName === 'OL' ? ' list-decimal' : l.querySelector(':scope > li > input[type=checkbox]') ? ' list-none pl-0' : ' list-disc');
-    }
-    for (const i of root.querySelectorAll('li > input[type=checkbox]')) i.className = 'checkbox checkbox-xs align-[-2px] me-1.5 disabled:opacity-100 disabled:cursor-default';
-    for (const b of root.querySelectorAll('blockquote')) b.className = 'border-l-[3px] border-base-300 pl-3 text-muted';
-    for (const h of root.querySelectorAll('hr')) h.className = 'border-base-300';
-    for (const t of root.querySelectorAll('table')) {
-      t.className = 'table table-sm text-[13px] [&_thead]:whitespace-normal [&_th]:align-top [&_td]:align-top';
-      for (const r of t.querySelectorAll('thead tr')) r.className = 'bg-base-200';
-      for (const c of t.querySelectorAll('th')) c.classList.add('text-base-content');
-      const wrap = el('div', { class: 'overflow-x-auto border border-base-300 rounded-box' });
-      t.replaceWith(wrap);
-      wrap.append(t);
-    }
-  };
-
   const prev = previousRound(ch);
   // A ## or ### heading, keyed as "Section" or "Section › Subsection" (the render script compares rounds with the same keys).
   let h2key = '';
@@ -141,7 +107,7 @@ export const docPage = (doc) => {
   const tag = (node, lines) => { node.dataset.k = secKey; if (lines) node.dataset.l = lines; return node; };
 
   const render = (marked) => {
-    md = new marked.Marked({ gfm: true, renderer: { html: ({ text }) => esc(text) } });
+    md = markedParser(marked);
     let card = null;
     let titled = false;
     let pos = 0;
@@ -266,7 +232,7 @@ export const docPage = (doc) => {
   const { helpBtn } = shortcuts({ targets, level1: rows('h2[id]'), helpSlot: navRow, keys: (sc) => docKeys(sc, reviewKeys),
     owner: (n) => { const box = n.closest('[data-note]'); return targets().find((t) => t.contains(n)) || (box && !box.closest('article[data-note]') ? rowBefore(box) : null); } });
 
-  loadScript('https://cdnjs.cloudflare.com/ajax/libs/marked/15.0.12/marked.min.js').then(() => render(window.marked)).catch(() => {
+  loadMarked().then(render).catch(() => {
     main.append(el('article', { class: CARD },
       el('p', { class: CALLOUT, text: t('markdownFailed') }),
       el('pre', { class: 'm-0 whitespace-pre-wrap wrap-anywhere font-mono text-[12.5px]', text: doc.md })));

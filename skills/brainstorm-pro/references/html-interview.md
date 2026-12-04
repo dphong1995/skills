@@ -70,7 +70,7 @@ included, to a new `round-NN.html`; never reuse a path for different questions.
 | `id`, `n` | `q03` and `3`. Ids run on across rounds in the order asked. |
 | `stage` | Short tag for the kind of gap, in the user's language: Goal / Scope / Constraints / Done criteria / Approach / Pushback / Playback (Vietnamese: Mục tiêu / Phạm vi / Ràng buộc / Tiêu chí xong / Cách làm / Phản biện / Phát lại). |
 | `title` | The decision in one plain sentence. No jargon the user would have to look up. |
-| `why` | What changes depending on the answer: what gets built differently, what it rules in or out. 1-2 sentences. |
+| `why` | What changes depending on the answer: what gets built differently, what it rules in or out. 1-2 sentences is the norm. `why` and `reversibleWhy` render as Markdown (GFM; a single newline breaks the line; put a draft to approve in a `>` quote). |
 | `reversible`, `reversibleWhy` | `true` when a wrong pick is cheap to change later (a message, a label, a config value, a test), `false` when it is costly (data shape or migration, public API, contract with BE, anything users start depending on). `reversibleWhy`: one short line saying what changing it later would take. Shown as a "Easy to change later / Hard to change later" badge (Dễ đổi / Khó đổi về sau) so the user spends their time on the costly ones. |
 | `context` | Blocks (see below): how it works today, with scout evidence (`file:line`, existing component or table names); a concrete scenario of the situation the decision is about; every term the options use, explained in plain words. A `table` when options differ along the same axes. |
 | `options` | 2-4 entries. Each: `id`, `label` (2-6 words), `means` (what concretely happens / what the user would see), `example` (one concrete case played through this option), `pros`, `cons` (short lists), `effort` (e.g. `low`, `1 file FE`). Optional `code`: a code block (same fields as below, without `t`) showing this option's shape, when options differ in code. Optional `mockup`: HTML for a wireframe of this option's screen (below), when the question is about a screen. Give every option the same optional parts so they line up. |
@@ -79,7 +79,7 @@ included, to a new `round-NN.html`; never reuse a path for different questions.
 | `recommendation` | `{ "option": "<option id>", "why": "…" }`: the pick and why it wins here, tied to the evidence in `context`. Omit the whole field when there is no pick. |
 
 Write content in the user's language; identifiers, file paths and code stay as they are. Inline
-text supports `` `code` `` and `**bold**` only. A file path in `` `code` `` that has a directory,
+text supports `` `code` `` and `**bold**` only, except `why` and `reversibleWhy`, which render as Markdown. A file path in `` `code` `` that has a directory,
 optionally followed by `:N` or `:N-M` (`` `src/hooks/useJobPolling.ts:26-38` ``), becomes a link that
 opens the whole file in the page's viewer with those lines marked, when it names a file under
 `root` (or starts with `~/` or `/`) of at most 512 KB. Cite evidence that way; a bare file name

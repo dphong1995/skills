@@ -2,7 +2,7 @@
 
 // What `ready` waits for in b.goto: the interview page, the read-only document and the review page.
 export const READY = {
-  interview: `!!document.querySelector('#card-q02') && !!document.querySelector('aside')`,
+  interview: `!!document.querySelector('#card-q02') && !!document.querySelector('aside') && [...document.querySelectorAll('main article .alert-info > div')].every((d) => d.dataset.md !== undefined)`,
   doc: `document.querySelectorAll('main > article').length >= 5`,
   review: `document.querySelectorAll('main > article').length >= 5 && !!document.querySelector('[aria-label="Góp ý: Chung"]')`,
 };

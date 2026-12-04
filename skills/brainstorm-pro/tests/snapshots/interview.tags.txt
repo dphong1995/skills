@@ -3,5 +3,6 @@ main#main
 script
 div
 dialog
+div
 aside
 dialog

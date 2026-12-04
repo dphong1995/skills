@@ -1,6 +1,7 @@
-import { $, btnCls, el, FOCUS, KEY_HINT, kbd, TEXTAREA, PC } from './dom.js';
+import { $, btnCls, el, FOCUS, KEY_HINT, kbd, LIST, TEXTAREA, PC } from './dom.js';
 import { plain } from './strings.js';
 import { inline } from './text.js';
+import { mdBox } from './markdown.js';
 import { block, codeBlock, mockBlock } from './blocks.js';
 import { copyText, fabMsg, fit, INTERVIEW_CARD, main, out, postText, say, sayFor, sendMode, storage } from './fab.js';
 import { imageInput, images, imageStrip, imgLines } from './images.js';
@@ -14,6 +15,10 @@ export const interviewPage = () => {
   const keyOf = (i) => KEYS[i] || String(i + 1);
   const OTHER = { id: 'other', label: t('optOther'), means: t('otherMeans') };
   const EXPLAIN = { id: 'explain', label: t('optExplain'), means: t('explainMeans') };
+  // Classes decorate() (markdown.js) gives a why box late; here so their first use does not rebuild the Tailwind stylesheet.
+  document.body.append(el('div', { hidden: true, class: [LIST, 'list-decimal list-disc list-none pl-0 border-l-[3px] border-base-300 pl-3 text-muted',
+    'checkbox checkbox-xs align-[-2px] me-1.5 disabled:opacity-100 disabled:cursor-default', 'table table-sm text-[13px] [&_thead]:whitespace-normal [&_th]:align-top [&_td]:align-top',
+    'bg-base-200 text-base-content overflow-x-auto rounded-box link link-primary'].join(' ') }));
   const Q = D.questions;
   const nums = Q.map((q) => q.n);
   const range = nums.length > 1 ? t('questionRange', Math.min(...nums), Math.max(...nums)) : t('question', nums[0] ?? '');
@@ -110,8 +115,8 @@ export const interviewPage = () => {
           state),
         el('h2', { class: 'text-[18px] leading-[1.35] font-bold text-balance' }, inline(q.title))),
       q.why || (hasUndo && q.reversibleWhy) ? el('div', { class: 'alert alert-soft alert-info block text-base-content text-[14px] leading-normal px-3 py-1.5 [&_strong]:text-[var(--color-info)]' },
-        q.why ? el('p', {}, el('strong', { text: t('whyDecide') }), inline(q.why)) : null,
-        hasUndo && q.reversibleWhy ? el('p', {}, el('strong', { text: undoText + ': ' }), inline(q.reversibleWhy)) : null) : null,
+        q.why ? mdBox(q.why, el('strong', { text: t('whyDecide') })) : null,
+        hasUndo && q.reversibleWhy ? mdBox(q.reversibleWhy, el('strong', { text: undoText + ': ' })) : null) : null,
       D.protos && D.protos[q.id] ? el('div', { class: 'flex flex-wrap items-center gap-2' },
         el('button', { type: 'button', class: 'btn btn-sm', text: t('openPrototype'),
           onclick: () => { protoUrl ||= URL.createObjectURL(new Blob([D.protos[q.id]], { type: 'text/html' })); window.open(protoUrl, '_blank', 'noopener'); } }),

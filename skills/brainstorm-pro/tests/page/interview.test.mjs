@@ -319,3 +319,91 @@ describe('interview page', () => {
     assert.equal(await b.eval('window.__closed'), 0);
   });
 });
+
+describe('interview page Markdown', () => {
+  const mdDir = outDir('interview-md');
+  const WHY = 'Lead line.\n\n> 1. **One** item\n> 2. Two\n\n- see `fixtures/code.ts:2-4`\n*Bản dịch:* text';
+  const opts = [{ id: 'x', label: 'Extra X', means: 'The first.' }, { id: 'y', label: 'Extra Y', means: 'The second.' }];
+  const write = () => writeRound(mdDir, (d) => {
+    d.decided = [];
+    d.questions = [
+      { id: 'q01', n: 1, title: '**Ghi (`a/b.ts`)** then **x** and `y` and **a\nb** and 2 ** 3', reversible: true, why: WHY, reversibleWhy: '- a\n- b', options: opts },
+      { id: 'q02', n: 2, title: 'Second', why: '- first\n- second', options: opts },
+      { id: 'q03', n: 3, title: 'Third', why: '> quoted\n\n1. one\n2. two', options: opts },
+    ];
+  });
+  let mb, ms;
+  before(async () => { ms = serve(write(), mdDir + '/round.html'); });
+  after(async () => { ms.kill(); if (mb) await mb.close(); });
+  const open = async (block) => {
+    if (mb) await mb.close();
+    mb = await launch();
+    if (block) { await mb.send('Network.enable'); await mb.send('Network.setBlockedURLs', { urls: ['*marked.min.js*'] }); }
+    await mb.goto(await ms.url, { ready: READY.interview });
+  };
+
+  it('inline renders code inside bold', async () => {
+    await open(false);
+    const r = await mb.eval(`(() => { const h = document.querySelector('#card-q01 h2');
+      return { strongs: [...h.querySelectorAll('strong')].map((s) => s.textContent), code: [...h.querySelectorAll('strong code')].map((c) => c.textContent),
+        codes: [...h.querySelectorAll('code')].map((c) => c.textContent), text: h.textContent }; })()`);
+    assert.deepEqual(r.strongs, ['Ghi (a/b.ts)', 'x', 'a\nb']);
+    assert.deepEqual(r.code, ['a/b.ts']);
+    assert.deepEqual(r.codes, ['a/b.ts', 'y']);
+    assert.ok(r.text.includes('2 ** 3'));
+    assert.ok(!r.text.includes('**Ghi'));
+  });
+
+  it('why box renders Markdown structure', async () => {
+    await open(false);
+    await mb.until(`document.querySelectorAll('[data-md]').length === 4`, { what: 'the why boxes' });
+    const r = await mb.eval(`(() => {
+      const divs = [...document.querySelectorAll('#card-q01 .alert-info > div')];
+      const q3 = document.querySelector('#card-q03 .alert-info > div');
+      const [why, undo] = divs; const q2 = document.querySelector('#card-q02 .alert-info > div');
+      return {
+        n: divs.length, md: divs.every((x) => x.dataset.md === ''), why: why.textContent, bq: !!why.querySelector('blockquote ol'),
+        li: why.querySelectorAll('blockquote ol li').length, link: !!why.querySelector('ul a[title="Xem file"]'),
+        em: [...why.querySelectorAll('em')].map((e) => e.textContent), undo: undo.textContent, undoLi: undo.querySelectorAll('ul li').length,
+        q2first: q2.firstElementChild.tagName, q2lead: q2.firstElementChild.textContent, q2li: [...q2.querySelectorAll('li')].map((l) => l.textContent), q2ul: q2.querySelectorAll('ul').length,
+        q3: [...q3.children].map((c) => c.tagName), q3lead: q3.firstElementChild.textContent,
+      }; })()`);
+    assert.equal(r.n, 2);
+    assert.ok(r.md);
+    assert.ok(r.why.startsWith('Vì sao cần chốt:'));
+    assert.ok(r.bq);
+    assert.equal(r.li, 2);
+    assert.ok(r.link);
+    assert.deepEqual(r.em, ['Bản dịch:']);
+    assert.ok(r.undo.startsWith('Dễ đổi về sau:'));
+    assert.equal(r.undoLi, 2);
+    assert.equal(r.q2first, 'P');
+    assert.ok(r.q2lead.startsWith('Vì sao cần chốt:'));
+    assert.equal(r.q2ul, 1);
+    assert.deepEqual(r.q2li, ['first', 'second']);
+    assert.deepEqual(r.q3.slice(0, 2), ['P', 'BLOCKQUOTE']);
+    assert.ok(r.q3lead.startsWith('Vì sao cần chốt:'));
+    await mb.eval(`document.querySelector('#card-q01 .alert-info a[title="Xem file"]').click()`);
+    await mb.until(`!!document.querySelector('dialog[open]')`, { what: 'the file viewer' });
+    assert.equal(mb.unexpectedErrors().length, 0);
+  });
+
+  it('why box styling does not rebuild the stylesheet', async () => {
+    await open(false);
+    await mb.until(`document.querySelectorAll('[data-md=""]').length === 4`, { what: 'the why boxes' });
+    await mb.twSettle();
+    assert.equal(await mb.twWrites(), 0, 'a quote and a list in a why box must not rebuild the stylesheet');
+  });
+
+  it('why box falls back when marked is blocked', async () => {
+    await open(true);
+    const r = await mb.eval(`(() => { const x = document.querySelector('#card-q01 .alert-info > div');
+      return { md: x.dataset.md, cls: !!x.querySelector('.whitespace-pre-line'), text: x.textContent, blocks: x.querySelectorAll('blockquote, ul').length }; })()`);
+    assert.equal(r.md, 'off');
+    assert.ok(r.cls);
+    assert.ok(r.text.includes('Lead line.\n\n> 1. '));
+    assert.ok(r.text.includes('\n- see '));
+    assert.equal(r.blocks, 0);
+    assert.deepEqual(mb.unexpectedErrors().filter((e) => !/ERR_BLOCKED_BY_CLIENT|Failed to load resource/.test(e)), []);
+  });
+});
