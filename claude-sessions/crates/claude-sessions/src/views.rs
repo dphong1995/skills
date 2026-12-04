@@ -137,6 +137,10 @@ impl Canvas {
         max_lines: u32,
         align: Align,
     ) {
+        // AppKit draws a zero-width rect unclipped.
+        if rect.w <= 0.0 {
+            return;
+        }
         self.cmds.push(DrawCmd::Text {
             rect,
             text: text.to_string(),
@@ -157,6 +161,10 @@ impl Canvas {
         max_lines: u32,
         align: Align,
     ) {
+        // AppKit draws a zero-width rect unclipped.
+        if rect.w <= 0.0 {
+            return;
+        }
         self.cmds.push(DrawCmd::Rich {
             rect,
             runs,

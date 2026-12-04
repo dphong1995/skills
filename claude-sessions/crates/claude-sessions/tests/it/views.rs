@@ -1590,6 +1590,31 @@ fn closed_node(snap: &Snapshot) -> Node {
 }
 
 #[test]
+fn closed_row_with_a_long_title_draws_no_zero_width_text() {
+    let mut cs = closed("x");
+    cs.title = "/brainstorm-pro chỗ vì sao cần chốt nếu dài ko theo format thì hiển thị sao cho đẹp và dễ đọc".repeat(3);
+    let procs = session_procs("x", vec![command("x:1", "vite", &[3000], 82)], 0);
+    let mut snap = snapshot(vec![finished("a")]);
+    snap.closed = vec![cs.clone()];
+    snap.closed_rows = vec![ClosedRow {
+        procs: Some(procs),
+        ..plain_row(&cs)
+    }];
+    for cmd in &closed_node(&snap).cmds {
+        // AppKit reads a zero width as no limit.
+        match cmd {
+            DrawCmd::Text { rect, text, .. } => {
+                assert!(rect.w > 0.0, "{text:?} drawn at width {}", rect.w)
+            }
+            DrawCmd::Rich { rect, .. } => {
+                assert!(rect.w > 0.0, "rich text drawn at width {}", rect.w)
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
 fn closed_row_with_a_busy_loop_shows_cpu_in_red_instead_of_bytes() {
     let cs = closed("x");
     let mut procs = session_procs("x", vec![command("x:1", "ugrep", &[], 40)], 10);
