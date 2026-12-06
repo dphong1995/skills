@@ -15,21 +15,22 @@ and cook's review reads the AC text from these files, never from a paraphrase.
 `general-purpose` sub-agents with `model: "sonnet"`, at most 15 issues each, all dispatched in one message. Give each agent this file's path, its issue keys and the absolute `<plan-root>`. The orchestrator does not read ticket text in the agents' reports; it reads the saved `<plan-root>/jira/<KEY>.md` of the stories it designs and copies the traceability table's AC text from there.
 
 ## Fetch (per issue)
-- `getJiraIssue(cloudId, key, view="full", properties=["acceptanceCriteria"], fields=["summary","status","issuetype","description"])`.
+- `getJiraIssue(cloudId, key, view="full", fields=["summary","status","issuetype","description"])`.
 - `listJiraIssueComments(cloudId, key)`, every page.
 
-The response has no `issuetype`: the call was wrong (without `view: "full"` the response has neither
-`issuetype` nor `properties`). Report `<KEY> error: no issuetype in the response`; never fall back to
+The response has no `issuetype`: the call was wrong (without `view: "full"` the response has no
+`issuetype`). Report `<KEY> error: no issuetype in the response`; never fall back to
 the description. `issuetype` is not a Story type or Epic: write nothing and report
 `<KEY> skipped: <issuetype>`.
 
-AC source, the first that applies:
-1. `properties.acceptanceCriteria` with items: `items` is one string; split it before each ` AC-<n> `.
-2. One heading named "Acceptance criteria" in the description: its lines, without a leading `- [ ] ` /
-   `- [x] `. Two or more such headings: report `<KEY> error: several AC headings in the description`.
-3. Neither: write `- none` under the heading.
+AC source: the one heading named "Acceptance criteria" in the description, its lines without a leading
+`- [ ] ` / `- [x] `. Two or more such headings: report `<KEY> error: several AC headings in the description`.
+No such heading: write `- none` under the heading.
 
-Keep an item's own `AC-<n>`; number unnumbered description lines in order.
+Keep an item's own `AC-<n>`; number unnumbered lines in order.
+
+Never read the Issue Checklist panel (issue property `acceptanceCriteria`): it is no longer kept up to date.
+Never flag, comment on or ask about it disagreeing with the description.
 
 ## File
 `<plan-root>`: the plan root from ck-plan's SKILL.md § Plan Directory Resolution; in a worktree, the main checkout's, so every worktree shares one `jira/`. Copy Jira text verbatim; never summarize, translate or reword it.
