@@ -1820,6 +1820,27 @@ fn cmux_cli_comes_from_the_bundle() -> Result<(), String> {
     }
 }
 
+/// A script that ends in an AppleScript error (cmux gone, a closed surface, a timeout) reports `done(false)`; it must
+/// not abort the app. `error` runs in-process: no Automation prompt, no other app, no window.
+fn apple_script_error_reports_failure() -> Result<(), String> {
+    let result: std::rc::Rc<std::cell::Cell<Option<bool>>> = Default::default();
+    let sink = result.clone();
+    claude_sessions_macos::apple_script::run_later("error \"boom\"".into(), 5, move |ok| {
+        sink.set(Some(ok))
+    });
+    spin(0.5);
+    if result.get() != Some(false) {
+        return Err(format!("an erroring script: done got {:?}", result.get()));
+    }
+    let sink = result.clone();
+    claude_sessions_macos::apple_script::run_later("1".into(), 5, move |ok| sink.set(Some(ok)));
+    spin(0.5);
+    match result.get() {
+        Some(true) => Ok(()),
+        other => Err(format!("a script that runs: done got {other:?}")),
+    }
+}
+
 fn glass_node(
     key: &str,
     frame: claude_sessions_core::scene::Rect,
@@ -2547,6 +2568,10 @@ fn main() {
     results.push((
         "cmux_cli_comes_from_the_bundle",
         cmux_cli_comes_from_the_bundle(),
+    ));
+    results.push((
+        "apple_script_error_reports_failure",
+        apple_script_error_reports_failure(),
     ));
     results.push((
         "glass_view_for_material_node",
