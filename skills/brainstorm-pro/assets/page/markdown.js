@@ -1,5 +1,5 @@
 import { el, LIST } from './dom.js';
-import { esc } from './strings.js';
+import { rawHtml } from './strings.js';
 import { extLang } from './code.js';
 import { openFile } from './viewer.js';
 import { codeSpan, inline } from './text.js';
@@ -41,8 +41,8 @@ export const decorate = (root) => {
   }
 };
 
-// One marked setup for both pages: raw HTML is escaped, never rendered.
-export const markedParser = (marked, extra) => new marked.Marked({ gfm: true, renderer: { html: ({ text }) => esc(text) }, ...extra });
+// One marked setup for both pages: raw HTML is escaped, except an http(s) link and a Jira mention span (rawHtml).
+export const markedParser = (marked, extra) => new marked.Marked({ gfm: true, renderer: { html: ({ text }) => rawHtml(text) }, ...extra });
 
 let whyParser;
 // The interview why box: the plain text shows at once; Markdown replaces it once marked loads (data-md=""), and the plain text stays when it cannot (data-md="off"). lead goes at the start of the first paragraph.

@@ -1,11 +1,24 @@
 // The pure page modules, imported straight from assets/page/.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { esc, plain, short } from '../../assets/page/strings.js';
+import { esc, plain, rawHtml, short } from '../../assets/page/strings.js';
 import { alignRows, extLang, splitLines } from '../../assets/page/code.js';
 
 describe('strings.js', () => {
   it('esc escapes & < >', () => assert.equal(esc('a<b>&c'), 'a&lt;b&gt;&amp;c'));
+  describe('rawHtml', () => {
+    it('keeps an http(s) link and a Jira mention span', () => {
+      assert.equal(rawHtml('<a href="https://x.atlassian.net/browse/T-1?a=1&b=2">'), '<a href="https://x.atlassian.net/browse/T-1?a=1&amp;b=2">');
+      assert.equal(rawHtml('</a>'), '</a>');
+      assert.equal(rawHtml('<span data-type="mention" data-user-id="712020:a7-b6">'), '<span data-type="mention" data-user-id="712020:a7-b6">');
+      assert.equal(rawHtml('</span>'), '</span>');
+    });
+    it('escapes everything else', () => {
+      for (const s of ['<script>alert(1)</script>', '<a href="javascript:alert(1)">', '<a href="https://x" onclick="y">',
+        '<a href="https://x"onmouseover="y">', '<img src=x onerror=y>', '<span onclick="y">', '<a href=\'https://x\'>', '<a href="https://x y">'])
+        assert.equal(rawHtml(s), esc(s), s);
+    });
+  });
   it('plain drops backticks and **', () => {
     assert.equal(plain('a `b` **c**'), 'a b c');
     assert.equal(plain(null), '');

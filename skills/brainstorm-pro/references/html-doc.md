@@ -22,7 +22,7 @@ Run the command from the repo root: `` `path:N-M` `` spans resolve against it an
 the page's viewer, as on the interview page; Markdown links to local files resolve against the
 `.md`'s directory. Write so the page reads well: `##` sections (each becomes a card and a nav
 link), `###` subsections, tables, fenced code with a language, `mermaid` fences, `- [ ]` task lists.
-Raw HTML in the Markdown shows as text.
+Raw HTML in the Markdown shows as text, except `<a href="http(s)://…">` links and Jira mention spans (`<span data-type="mention" data-user-id="…">`), so a Jira draft written in `contentFormat: html` reads as it will post.
 
 Write a document that goes on a page in the user's language (the `language` setting when set, else the language the user writes in), even where the project's
 other documents are in another language: headings, prose, tables. Code, identifiers, file paths, commands and
