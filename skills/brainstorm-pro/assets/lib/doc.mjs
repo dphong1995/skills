@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { plain } from '../page/strings.js';
+import { FENCE_OPEN, plain } from '../page/strings.js';
 import { wordDiff } from './diff.mjs';
 import { createEmbed, InputError } from './embed.mjs';
 
@@ -12,7 +12,7 @@ export const sections = (md) => {
   let fence = null, h2 = '', key = null, body = [];
   const flush = () => { if (key != null) map.set(key, body.join('\n').trim()); };
   for (const line of md.replace(/\r\n/g, '\n').split('\n')) {
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const f = FENCE_OPEN.exec(line);
     if (f && (!fence || f[1][0] === fence)) fence = fence ? null : f[1][0];
     const h = !fence && !f && /^ {0,3}(#{2,3})\s+(.+?)(?:\s+#+)?\s*$/.exec(line);
     if (!h) { body.push(line); continue; }

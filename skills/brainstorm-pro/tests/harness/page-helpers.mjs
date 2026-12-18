@@ -2,11 +2,13 @@
 
 // What `ready` waits for in b.goto: the interview page, the read-only document and the review page.
 export const READY = {
-  interview: `!!document.querySelector('#card-q02') && !!document.querySelector('aside') && [...document.querySelectorAll('main article .alert-info > div')].every((d) => d.dataset.md !== undefined)`,
+  interview: `!!document.querySelector('#card-q02') && !!document.querySelector('aside') && [...document.querySelectorAll('main article [data-md-box]')].every((d) => d.dataset.md !== undefined)`,
   doc: `document.querySelectorAll('main > article').length >= 5`,
   review: `document.querySelectorAll('main > article').length >= 5 && !!document.querySelector('[aria-label="Góp ý: Chung"]')`,
 };
 
+// Every long-field box has been replaced by marked's output (data-md="" on all of them).
+export const MD_DONE = `document.querySelectorAll('[data-md-box]:not([data-md=""])').length === 0`;
 // The floating bar's message as a page expression (b.status() reads it).
 export const STATUS = `document.querySelector('aside p[role=status]').textContent`;
 // The review page's send chooser is open (the `?` dialog has a <dl>, the chooser has none).

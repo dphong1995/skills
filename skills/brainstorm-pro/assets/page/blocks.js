@@ -1,7 +1,6 @@
-import { btnCls, CALLOUT, CAPTION, CAP_TEXT, el, FIG, LIST, writeClipboard } from './dom.js';
+import { btnCls, CALLOUT, CAPTION, CAP_TEXT, el, FIG, writeClipboard } from './dom.js';
 import { alignRows, extLang, hlLines, linesView } from './code.js';
 import { fileButton, showInViewer, zoomButton } from './viewer.js';
-import { inline } from './text.js';
 import { t } from './i18n.js';
 
 const copyButton = (text) => {
@@ -104,22 +103,4 @@ export const mockBlock = (html, label) => {
     el('figcaption', { class: CAPTION }, el('span', { class: CAP_TEXT, text: title }),
       zoomButton(() => showInViewer(title, el('div', { class: 'overflow-auto min-h-0 p-4' }, mockFrame(html))))),
     el('div', { class: 'flex-1 bg-white' }, mockFrame(html)));
-};
-
-export const block = (b) => {
-  switch (b && b.t) {
-    case 'p': return el('p', { class: 'whitespace-pre-line' }, inline(b.text));
-    case 'list': return el(b.ordered ? 'ol' : 'ul', { class: LIST + (b.ordered ? ' list-decimal' : ' list-disc') }, (b.items || []).map((i) => el('li', {}, inline(i))));
-    case 'code': return codeBlock(b);
-    case 'diff': return diffBlock(b);
-    case 'mermaid': return mermaidBlock(b);
-    case 'img': return b.src ? imgBlock(b) : null;
-    case 'mockup': return mockBlock(b.html || '', b.label);
-    case 'table': return el('div', { class: 'overflow-x-auto border border-base-300 rounded-box' },
-      el('table', { class: 'table table-sm text-[13px] [&_thead]:whitespace-normal [&_th]:align-top [&_td]:align-top' },
-        el('thead', {}, el('tr', { class: 'bg-base-200' }, (b.head || []).map((h) => el('th', { class: 'text-base-content' }, inline(h))))),
-        el('tbody', {}, (b.rows || []).map((r) => el('tr', {}, r.map((c) => el('td', {}, inline(c))))))));
-    case 'note': return el('div', { class: CALLOUT + ' whitespace-pre-line' }, el('strong', { class: 'text-warning', text: t('noteLead') }), inline(b.text));
-    default: return b && b.text ? el('p', { class: 'whitespace-pre-line' }, inline(b.text)) : null;
-  }
 };

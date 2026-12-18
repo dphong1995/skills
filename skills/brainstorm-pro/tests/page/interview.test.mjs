@@ -1,7 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { launch } from '../harness/browser.mjs';
-import { COPY_OK, GUARDED, READY, STATUS } from '../harness/page-helpers.mjs';
+import { COPY_OK, GUARDED, MD_DONE, READY, STATUS } from '../harness/page-helpers.mjs';
 import { outDir, render, serve } from '../harness/serve.mjs';
 import { writeRound } from '../fixtures/round.mjs';
 
@@ -327,9 +327,10 @@ describe('interview page Markdown', () => {
   const write = () => writeRound(mdDir, (d) => {
     d.decided = [];
     d.questions = [
-      { id: 'q01', n: 1, title: '**Ghi (`a/b.ts`)** then **x** and `y` and **a\nb** and 2 ** 3', reversible: true, why: WHY, reversibleWhy: '- a\n- b', options: opts },
-      { id: 'q02', n: 2, title: 'Second', why: '- first\n- second', options: opts, context: [{ t: 'note', text: 'Draft:\n\n```\nline one\nline two\n```' }] },
-      { id: 'q03', n: 3, title: 'Third', why: '> quoted\n\n1. one\n2. two', options: opts },
+      { id: 'q01', n: 1, context: [{ t: 'p', text: '- c\n- d' }], title: '**Ghi (`a/b.ts`)** then **x** and `y` and **a\nb** and 2 ** 3', reversible: true, why: WHY, reversibleWhy: '- a\n- b', options: opts },
+      { id: 'q02', n: 2, title: 'Second', why: '- first\n- second', options: [{ id: 'x', label: 'Extra X', means: 'Means fence:\n\n```\nm1\n```' }, { id: 'y', label: 'Extra Y', means: 'The second.', example: 'Eg:\n\n```\ne1\n```' }],
+        context: [{ t: 'note', text: 'Draft:\n\n```\nline one\nline two\n```' }, { t: 'list', items: ['item\n\n```\ni1\n```', 'plain'] }] },
+      { id: 'q03', n: 3, title: 'Third', why: '> quoted\n\n1. one\n2. two', options: opts, recommendation: { option: 'x', why: '- x\n- y' } },
     ];
   });
   let mb, ms;
@@ -354,18 +355,75 @@ describe('interview page Markdown', () => {
     assert.ok(!r.text.includes('**Ghi'));
   });
 
-  it('a code span over several lines renders as code, not a crash', async () => {
+  it('a fenced block in a note renders as a code block', async () => {
     await open(false);
     const r = await mb.eval(`(() => ({ cards: document.querySelectorAll('main > article').length,
-      codes: [...document.querySelectorAll('#card-q02 code')].map((c) => c.textContent) }))()`);
+      figs: [...document.querySelectorAll('#card-q02 .alert-warning figure')].map((f) => ({ text: f.textContent, copy: [...f.querySelectorAll('button')].some((x) => x.textContent === 'Copy') })) }))()`);
     assert.equal(r.cards, 3);
-    assert.ok(r.codes.some((c) => c.includes('line one\nline two')), JSON.stringify(r.codes));
+    assert.equal(r.figs.length, 1);
+    assert.ok(/line one.*line two/.test(r.figs[0].text), JSON.stringify(r.figs));
+    assert.ok(r.figs[0].copy);
     assert.deepEqual(mb.unexpectedErrors(), []);
+  });
+
+  it('long fields render Markdown', async () => {
+    await open(false);
+    await mb.until(MD_DONE, { what: 'every box' });
+    const r = await mb.eval(`(() => {
+      const c1 = document.querySelector('#card-q01'), c2 = document.querySelector('#card-q02');
+      const opt = c2.querySelector('.bg-base-200 [data-md-box] figure');
+      return { p: [...c1.querySelectorAll('.gap-2 > [data-md-box] ul')].some((u) => [...u.children].map((l) => l.textContent.trim()).join() === 'c,d'),
+        means: !![...c2.querySelectorAll('[data-md-box]')].find((x) => x.textContent.includes('Means fence') && x.querySelector('figure')),
+        example: !!opt, item: !![...c2.querySelectorAll('li [data-md-box] figure')].length }; })()`);
+    assert.ok(r.p, JSON.stringify(r));
+    assert.ok(r.means, JSON.stringify(r));
+    assert.ok(r.example, JSON.stringify(r));
+    assert.ok(r.item, JSON.stringify(r));
+  });
+
+  it('recommendation why renders Markdown after its lead', async () => {
+    await open(false);
+    await mb.until(MD_DONE, { what: 'every box' });
+    const r = await mb.eval(`(() => { const b = [...document.querySelectorAll('#card-q03 div')].find((x) => x.className.includes('border-l-[3px] border-primary')).querySelector('[data-md-box]');
+      return { first: b.firstElementChild.textContent, li: b.querySelectorAll('ul li').length }; })()`);
+    assert.ok(r.first.startsWith('Claude đề xuất'), r.first);
+    assert.equal(r.li, 2);
+  });
+
+  it('long fields keep fenced code when marked is blocked', async () => {
+    await open(true);
+    const r = await mb.eval(`(() => { const q = document.querySelector('#card-q02');
+      const boxes = [...document.querySelectorAll('[data-md-box]')];
+      return { off: boxes.every((x) => x.dataset.md === 'off'), figs: q.querySelectorAll('.alert-warning figure').length, all: q.querySelectorAll('figure').length, plain: [...document.querySelectorAll('#card-q03 div')].find((x) => x.className.includes('border-l-[3px] border-primary')).textContent }; })()`);
+    assert.ok(r.off);
+    assert.equal(r.figs, 1);
+    assert.equal(r.all, 4, 'note, list item, means and example fences');
+    assert.ok(r.plain.includes('- x\n- y'), r.plain);
+  });
+
+  it('~~~ and indented fences stay code blocks when marked is blocked', async () => {
+    const dir = outDir('interview-md-tilde');
+    const srv = serve(writeRound(dir, (d) => {
+      d.decided = [];
+      d.questions = [{ id: 'q01', n: 1, title: 'One', options: opts, context: [{ t: 'p', text: 'a\n\n~~~ts title\nconst t = 1;\n~~~\n\nb\n\n   ```c++\nint x;\n   ```' }] },
+        { id: 'q02', n: 2, title: 'Two', options: opts }, { id: 'q03', n: 3, title: 'Three', options: opts }];
+    }), dir + '/round.html');
+    try {
+      if (mb) await mb.close();
+      mb = await launch();
+      await mb.send('Network.enable');
+      await mb.send('Network.setBlockedURLs', { urls: ['*marked.min.js*'] });
+      await mb.goto(await srv.url, { ready: READY.interview });
+      const r = await mb.eval(`[...document.querySelectorAll('#card-q01 figure')].map((f) => f.textContent)`);
+      assert.equal(r.length, 2, JSON.stringify(r));
+      assert.ok(r[0].includes('const t = 1;') && !r[0].includes('~~~'), r[0]);
+      assert.ok(r[1].includes('int x;') && !r[1].includes('```'), r[1]);
+    } finally { srv.kill(); }
   });
 
   it('why box renders Markdown structure', async () => {
     await open(false);
-    await mb.until(`document.querySelectorAll('[data-md]').length === 4`, { what: 'the why boxes' });
+    await mb.until(MD_DONE, { what: 'the why boxes' });
     const r = await mb.eval(`(() => {
       const divs = [...document.querySelectorAll('#card-q01 .alert-info > div')];
       const q3 = document.querySelector('#card-q03 .alert-info > div');
@@ -399,7 +457,7 @@ describe('interview page Markdown', () => {
 
   it('why box styling does not rebuild the stylesheet', async () => {
     await open(false);
-    await mb.until(`document.querySelectorAll('[data-md=""]').length === 4`, { what: 'the why boxes' });
+    await mb.until(MD_DONE, { what: 'the why boxes' });
     await mb.twSettle();
     assert.equal(await mb.twWrites(), 0, 'a quote and a list in a why box must not rebuild the stylesheet');
   });

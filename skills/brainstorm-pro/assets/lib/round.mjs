@@ -1,5 +1,6 @@
 // One round of questions (references/html-interview.md): the JSON is checked, then everything it points at is embedded.
 import { readFileSync } from 'node:fs';
+import { fenceOpen } from '../page/strings.js';
 import { createEmbed, InputError } from './embed.mjs';
 
 const CODE = ['file', 'lines', 'text', 'label', 'lang'];
@@ -21,6 +22,20 @@ const FIELDS = {
     table: ['head', 'rows'],
   },
 };
+
+// Short fields render inline only, long ones as Markdown (references/html-interview.md); each level lists its own.
+const SHORT = {
+  round: ['decided'],
+  question: ['title', 'stage'],
+  option: ['label', 'effort', 'pros', 'cons'],
+  block: { table: ['head', 'rows'], code: ['label'], diff: ['label'], mermaid: ['label'], img: ['label'], mockup: ['label'] },
+};
+const LONG = {
+  question: ['why', 'reversibleWhy'],
+  option: ['means', 'example'],
+  block: { p: ['text'], note: ['text'], list: ['items'] },
+};
+const LONG_NAMES = 'why, reversibleWhy, recommendation.why, means, example, p, note, list items';
 
 // Optimal string alignment distance: Levenshtein plus the swap of two adjacent letters as one edit ("titel" is 1 from "title").
 const distance = (a, b) => {
@@ -59,10 +74,27 @@ const checkCode = (c, where, src) => {
   checkLines(c, where, src);
 };
 
+// A fence opening line in a short field would show as raw backticks.
+const noFence = (v, name, where, src) => {
+  if (typeof v === 'string' && v.split('\n').some(fenceOpen)) throw new InputError(`${src}: ${where} field "${name}" has a \`\`\` code block; it renders inline only: put the code in a {t:"code"} context block or a Markdown field (${LONG_NAMES})`);
+};
+const checkShort = (obj, fields, where, src) => {
+  for (const k of fields) [].concat(obj[k] ?? []).flat().forEach((v) => noFence(v, k, where, src));
+};
+// A long field is Markdown text: a number or null in it would be shown as "1" or crash the page.
+const checkLong = (obj, fields, where, src) => {
+  for (const k of fields) {
+    for (const v of k === 'items' ? obj[k] || [] : obj[k] == null ? [] : [obj[k]]) {
+      if (typeof v !== 'string') throw new InputError(`${src}: ${where} field "${k}" must be a string (Markdown text), not ${JSON.stringify(v)}`);
+    }
+  }
+};
+
 export const validateRound = (data, src) => {
   if (!object(data)) throw new InputError(`${src}: the round must be a JSON object`);
   checkKeys(data, FIELDS.round, 'the round', src);
   array(data.decided, '"decided"', src);
+  checkShort(data, SHORT.round, 'the round', src);
   if (!Array.isArray(data.questions) || !data.questions.length) throw new InputError(`${src}: "questions" must be a non-empty array`);
   data.questions.forEach((q, i) => {
     if (!object(q)) throw new InputError(`${src}: questions[${i}] must be an object`);
@@ -72,6 +104,8 @@ export const validateRound = (data, src) => {
       if (q[key] == null) throw new InputError(`${src}: questions[${i}] is missing "${key}"`);
     }
     if (!Array.isArray(q.options)) throw new InputError(`${src}: ${at} "options" must be an array`);
+    checkShort(q, SHORT.question, at, src);
+    checkLong(q, LONG.question, at, src);
     array(q.context, `${at} "context"`, src);
     q.options.forEach((o, j) => {
       const oat = `questions[${i}].options[${j}]` + (o && typeof o.id === 'string' ? ` (${o.id})` : '');
@@ -80,6 +114,8 @@ export const validateRound = (data, src) => {
       checkKeys(o, FIELDS.option, oat, src);
       array(o.pros, `${oat} "pros"`, src);
       array(o.cons, `${oat} "cons"`, src);
+      checkShort(o, SHORT.option, oat, src);
+      checkLong(o, LONG.option, oat, src);
       if (o.code != null) checkCode(o.code, `${oat}.code`, src);
     });
     (q.context || []).forEach((b, j) => {
@@ -93,6 +129,8 @@ export const validateRound = (data, src) => {
       array(b.head, `${bat} "head"`, src);
       array(b.rows, `${bat} "rows"`, src);
       (b.rows || []).forEach((row, r) => { if (!Array.isArray(row)) throw new InputError(`${src}: ${bat}.rows[${r}] must be an array`); });
+      checkShort(b, SHORT.block[b.t] || [], bat, src);
+      checkLong(b, LONG.block[b.t] || [], bat, src);
       if (b.t === 'diff') for (const side of ['before', 'after']) if (b[side] != null) checkCode(b[side], `${bat}.${side}`, src);
     });
     if (q.recommendation != null) {

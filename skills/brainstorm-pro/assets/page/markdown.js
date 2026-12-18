@@ -1,5 +1,5 @@
 import { el, LIST } from './dom.js';
-import { rawHtml } from './strings.js';
+import { fenceOpen, rawHtml } from './strings.js';
 import { extLang } from './code.js';
 import { openFile } from './viewer.js';
 import { codeSpan, inline } from './text.js';
@@ -44,17 +44,50 @@ export const decorate = (root) => {
 // One marked setup for both pages: raw HTML is escaped, except an http(s) link and a Jira mention span (rawHtml).
 export const markedParser = (marked, extra) => new marked.Marked({ gfm: true, renderer: { html: ({ text }) => rawHtml(text) }, ...extra });
 
-let whyParser;
-// The interview why box: the plain text shows at once; Markdown replaces it once marked loads (data-md=""), and the plain text stays when it cannot (data-md="off"). lead goes at the start of the first paragraph.
+// Fallback without marked: a closed fenced block (``` or ~~~, up to 3 spaces indent, the first word of its info string is the lang) is a code block, every other run is plain text with inline code and bold. lead starts the first paragraph.
+const fences = (lines) => {
+  const parts = [];
+  let buf = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = fenceOpen(lines[i]);
+    const close = m ? lines.findIndex((l, j) => j > i && new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}\\s*$`).test(l)) : -1;
+    if (close < 0) { buf.push(lines[i]); continue; }
+    parts.push(buf.join('\n'), { text: lines.slice(i + 1, close).join('\n'), lang: m[2].trim().split(/\s+/)[0] || undefined });
+    buf = [];
+    i = close;
+  }
+  parts.push(buf.join('\n'));
+  return parts;
+};
+export const prose = (text, lead) => {
+  text = String(text ?? '');
+  const nodes = [];
+  const run = (s) => { nodes.push(el('p', { class: 'whitespace-pre-line' }, nodes.length ? null : lead, inline(s))); };
+  const parts = fences(text.split('\n'));
+  if (parts.length === 1) return [el('p', { class: 'whitespace-pre-line' }, lead, inline(text))];
+  parts.forEach((p, i) => {
+    if (typeof p !== 'string') { nodes.push(codeBlock(p)); return; }
+    const s = p.replace(/^\n+|\n+$/g, '');
+    if (s.trim()) run(s);
+    else if (!i && lead) nodes.push(el('p', {}, lead));
+  });
+  return nodes;
+};
+
+let mdParser;
+// A long field: the plain text (fences as code blocks) shows at once; Markdown replaces it once marked loads (data-md=""), and the plain text stays when it cannot (data-md="off"). data-md-box marks it for the tests. lead goes at the start of the first paragraph.
 export const mdBox = (text, lead) => {
-  const box = el('div', { class: 'grid gap-1.5 min-w-0' }, el('p', { class: 'whitespace-pre-line' }, lead, inline(text)));
+  text = String(text ?? '');
+  const box = el('div', { class: 'grid gap-1.5 min-w-0', 'data-md-box': '' }, prose(text, lead));
   loadMarked().then((marked) => {
-    whyParser ||= markedParser(marked, { breaks: true });
-    box.innerHTML = whyParser.parse(text);
+    mdParser ||= markedParser(marked, { breaks: true });
+    box.innerHTML = mdParser.parse(text);
     decorate(box);
     const first = box.firstElementChild;
-    if (first && first.tagName === 'P') first.prepend(lead);
-    else box.prepend(el('p', {}, lead));
+    if (lead) {
+      if (first && first.tagName === 'P') first.prepend(lead);
+      else box.prepend(el('p', {}, lead));
+    }
     box.dataset.md = '';
   }, () => { box.dataset.md = 'off'; });
   return box;

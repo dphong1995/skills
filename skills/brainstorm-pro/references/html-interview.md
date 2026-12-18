@@ -36,7 +36,7 @@ announcing a question for later.
    `node ~/.claude/skills/brainstorm-pro/assets/render-interview.mjs <dir>/round-NN.json <dir>/round-NN.html --serve`
    It checks the round (it rejects malformed JSON, an empty `questions`, a question missing
    `id`/`n`/`title`/`options`, an unknown field at any level (with a "did you mean" hint), a
-   `recommendation` whose `option` is not an option id, and a bad
+   `recommendation` whose `option` is not an option id, a fenced code block (``` or ~~~) in a short field, a long field that is not a string, and a bad
    image or code range; each error is one stderr line, exit 1; fix and rerun), writes
    `round-NN.html`, serves the page on `127.0.0.1` under a random token, opens it in the browser and
    waits. Before an answer is sent or copied, closing or reloading the tab asks first (the browser's own
@@ -70,7 +70,7 @@ included, to a new `round-NN.html`; never reuse a path for different questions.
 | `id`, `n` | `q03` and `3`. Ids run on across rounds in the order asked. |
 | `stage` | Short tag for the kind of gap, in the user's language: Goal / Scope / Constraints / Done criteria / Approach / Pushback / Playback (Vietnamese: Mục tiêu / Phạm vi / Ràng buộc / Tiêu chí xong / Cách làm / Phản biện / Phát lại). |
 | `title` | The decision in one plain sentence. No jargon the user would have to look up. |
-| `why` | What changes depending on the answer: what gets built differently, what it rules in or out. 1-2 sentences is the norm. `why` and `reversibleWhy` render as Markdown (GFM; a single newline breaks the line; put a draft to approve in a `>` quote). |
+| `why` | What changes depending on the answer: what gets built differently, what it rules in or out. 1-2 sentences is the norm. `why`, `reversibleWhy` and `recommendation.why` render as Markdown (GFM; a single newline breaks the line; put a draft to approve in a `>` quote). |
 | `reversible`, `reversibleWhy` | `true` when a wrong pick is cheap to change later (a message, a label, a config value, a test), `false` when it is costly (data shape or migration, public API, contract with BE, anything users start depending on). `reversibleWhy`: one short line saying what changing it later would take. Shown as a "Easy to change later / Hard to change later" badge (Dễ đổi / Khó đổi về sau) so the user spends their time on the costly ones. |
 | `context` | Blocks (see below): how it works today, with scout evidence (`file:line`, existing component or table names); a concrete scenario of the situation the decision is about; every term the options use, explained in plain words. A `table` when options differ along the same axes. |
 | `options` | 2-4 entries. Each: `id`, `label` (2-6 words), `means` (what concretely happens / what the user would see), `example` (one concrete case played through this option), `pros`, `cons` (short lists), `effort` (e.g. `low`, `1 file FE`). Optional `code`: a code block (same fields as below, without `t`) showing this option's shape, when options differ in code. Optional `mockup`: HTML for a wireframe of this option's screen (below), when the question is about a screen. Give every option the same optional parts so they line up. |
@@ -78,8 +78,7 @@ included, to a new `round-NN.html`; never reuse a path for different questions.
 | `multi` | `true` only when several options can hold together. |
 | `recommendation` | `{ "option": "<option id>", "why": "…" }`: the pick and why it wins here, tied to the evidence in `context`. Omit the whole field when there is no pick. |
 
-Write content in the user's language; identifiers, file paths and code stay as they are. Inline
-text supports `` `code` `` and `**bold**` only, except `why` and `reversibleWhy`, which render as Markdown. A file path in `` `code` `` that has a directory,
+Write content in the user's language; identifiers, file paths and code stay as they are. Long fields render as Markdown (GFM): `context` `p` and `note` text, each `list` item, option `means` and `example`, `why`, `reversibleWhy` and `recommendation.why`. Every long field must be a string (a number, `null` or an object there is refused). Short fields are inline only (`` `code` `` and `**bold**`): `title`, `stage`, option `label`, block `label`s, `effort`, each `pros` / `cons` entry, each `decided` line, table `head` and `rows` cells. A fenced code block goes in a long field (a draft to copy: a fence in `note` / `p`) or a `{t:"code"}` block; a fence (``` or ~~~, indented up to 3 spaces) in a short field is refused. A file path in `` `code` `` that has a directory,
 optionally followed by `:N` or `:N-M` (`` `src/hooks/useJobPolling.ts:26-38` ``), becomes a link that
 opens the whole file in the page's viewer with those lines marked, when it names a file under
 `root` (or starts with `~/` or `/`) of at most 512 KB. Cite evidence that way; a bare file name

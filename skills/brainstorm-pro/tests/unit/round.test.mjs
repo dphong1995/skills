@@ -12,6 +12,37 @@ const q = (extra) => ({ id: 'q1', n: 1, title: 'T', options: [{ id: 'a', label: 
 const bad = (data, message) => assert.throws(() => validateRound(data, 'r.json'), message instanceof RegExp ? { message } : { message });
 
 describe('validateRound', () => {
+  it('refuses a fenced block in a short field', () => {
+    const fence = 'A\n```\nx\n```';
+    const msg = (name) => new RegExp(`field "${name}" has a .* code block.*\\{t:"code"\\}`);
+    bad({ questions: [q({ title: fence })] }, msg('title'));
+    bad({ questions: [q({ stage: fence })] }, msg('stage'));
+    bad({ questions: [q({ options: [{ id: 'a', label: fence }] })] }, msg('label'));
+    bad({ questions: [q({ options: [{ id: 'a', pros: ['ok', fence] }] })] }, msg('pros'));
+    bad({ questions: [q({ options: [{ id: 'a', cons: [fence] }] })] }, msg('cons'));
+    bad({ decided: [fence], questions: [q()] }, msg('decided'));
+    bad({ questions: [q({ context: [{ t: 'table', head: ['h'], rows: [['a', fence]] }] })] }, msg('rows'));
+    bad({ questions: [q({ context: [{ t: 'table', head: [fence], rows: [] }] })] }, msg('head'));
+  });
+  it('refuses ~~~ and indented fences in a short field, not a one-line span', () => {
+    const msg = (name) => new RegExp(`field "${name}" has a .* code block`);
+    bad({ questions: [q({ title: 'A\n~~~\nx\n~~~' })] }, msg('title'));
+    bad({ questions: [q({ options: [{ id: 'a', pros: ['   ```ts\nx'] }] })] }, msg('pros'));
+    bad({ questions: [q({ context: [{ t: 'code', text: 'x', label: '~~~~\nx' }] })] }, msg('label'));
+    validateRound({ questions: [q({ title: 'A ```x``` b', stage: '    ```\nx' })] }, 'r.json');
+  });
+  it('refuses a non-string long field', () => {
+    const msg = (name) => new RegExp(`field "${name}" must be a string`);
+    bad({ questions: [q({ options: [{ id: 'a', means: 3 }] })] }, msg('means'));
+    bad({ questions: [q({ options: [{ id: 'a', example: { x: 1 } }] })] }, msg('example'));
+    bad({ questions: [q({ why: 5 })] }, msg('why'));
+    bad({ questions: [q({ context: [{ t: 'p', text: 5 }] })] }, msg('text'));
+    bad({ questions: [q({ context: [{ t: 'note', text: 7 }, { t: 'list', items: [] }] })] }, msg('text'));
+    bad({ questions: [q({ context: [{ t: 'list', items: [1, null] }] })] }, msg('items'));
+  });
+  it('accepts inline code in a short field and a fence in a long one', () => {
+    validateRound({ questions: [q({ title: 'A `a` b', options: [{ id: 'a', label: '```x```', means: 'm\n```\nx\n```', example: '```\nx\n```' }, { id: 'b' }], context: [{ t: 'note', text: '```\nx\n```' }] })] }, 'r.json');
+  });
   it('accepts a good round', () => {
     validateRound({ questions: [q(), q({ recommendation: { option: 'a', why: 'A' } })] }, 'r.json');
   });

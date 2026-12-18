@@ -2,7 +2,8 @@ import { $, btnCls, el, FOCUS, KEY_HINT, kbd, LIST, TEXTAREA, PC } from './dom.j
 import { plain } from './strings.js';
 import { inline } from './text.js';
 import { mdBox } from './markdown.js';
-import { block, codeBlock, mockBlock } from './blocks.js';
+import { codeBlock, mockBlock } from './blocks.js';
+import { block } from './context.js';
 import { copyText, fabMsg, fit, INTERVIEW_CARD, main, out, postText, say, sayFor, sendMode, storage } from './fab.js';
 import { imageInput, images, imageStrip, imgLines } from './images.js';
 import { shortcuts } from './shortcuts.js';
@@ -53,10 +54,10 @@ export const interviewPage = () => {
         el('span', { class: 'font-semibold' }, inline(o.label)),
         o.id === recId ? el('span', { class: 'badge badge-xs badge-primary font-mono tracking-[.06em] uppercase', text: t('recommended') }) : null,
         o.effort ? el('span', { class: 'ml-auto text-[12px] text-muted' }, t('effort'), inline(o.effort)) : null),
-      o.means ? el('p', {}, inline(o.means)) : null,
+      o.means ? mdBox(o.means) : null,
       o.mockup ? mockBlock(o.mockup) : null,
       o.code ? codeBlock(o.code) : null,
-      o.example ? el('p', { class: 'text-[13px] bg-base-200 rounded-md px-2 py-1 whitespace-pre-line' }, el('strong', { text: t('example') }), inline(o.example)) : null,
+      o.example ? el('div', { class: 'text-[13px] bg-base-200 rounded-md px-2 py-1' }, mdBox(o.example, el('strong', { text: t('example') }))) : null,
       (o.pros && o.pros.length) || (o.cons && o.cons.length) ? el('ul', { class: 'grid gap-px content-start text-[13px]' },
         (o.pros || []).map((p) => el('li', { class: PC + " before:content-['+'] before:text-[var(--color-success)]" }, inline(p))),
         (o.cons || []).map((c) => el('li', { class: PC + " before:content-['–'] before:text-[var(--color-error)]" }, inline(c)))) : null,
@@ -124,9 +125,8 @@ export const interviewPage = () => {
       q.context && q.context.length ? el('div', { class: 'grid gap-2 min-w-0' }, q.context.map(block)) : null,
       own.length ? el('div', { class: 'grid gap-x-2 gap-y-1.5 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]'
         + (own.length === 4 ? ' max-[1060px]:grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]' : '') }, own.map(optCard)) : null,
-      q.recommendation ? el('p', { class: 'border-l-[3px] border-primary px-2.5 py-0.5' },
-        el('strong', { class: 'text-primary' }, t('claudeRecommends'), ' ' + keyOf(recI) + '. ', inline(own[recI].label), ': '),
-        inline(q.recommendation.why)) : null,
+      q.recommendation ? el('div', { class: 'border-l-[3px] border-primary px-2.5 py-0.5' },
+        mdBox(q.recommendation.why, el('strong', { class: 'text-primary' }, t('claudeRecommends'), ' ' + keyOf(recI) + '. ', inline(own[recI].label), ': '))) : null,
       el('div', { class: 'border-t border-dashed border-base-300 pt-2.5 grid gap-2' },
         el('div', { class: 'flex items-baseline gap-2' },
           el('span', { class: 'font-mono text-[11px] font-medium tracking-[.06em] uppercase text-muted', text: t('answerLabel') }),
