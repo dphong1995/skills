@@ -10,9 +10,10 @@ use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use claude_sessions_core::action::Action;
+use claude_sessions_core::agents::{self, AgentEntry, AgentsSent};
 use claude_sessions_core::bitbucket::{BitbucketClient, CredentialReloading};
 use claude_sessions_core::closed_sessions::ClosedStore;
 use claude_sessions_core::cmux;
@@ -28,6 +29,7 @@ use claude_sessions_core::pr_monitor::PRMonitor;
 use claude_sessions_core::procs::{ProcModel, ProcTable, SCAN_EVERY_TICKS};
 use claude_sessions_core::quota::QuotaReader;
 use claude_sessions_core::scene::{HitId, Rect};
+use claude_sessions_core::shell::run_process;
 use claude_sessions_core::store::{Effect, Paths, Snapshot, Store, StoreOptions};
 use claude_sessions_macos::defaults::{UserDefaultsStore, beep};
 use claude_sessions_macos::keys::{self, KeyInfo, KeyMonitor};
@@ -42,7 +44,7 @@ use claude_sessions_macos::{NotificationObserver, app as mac_app, screens, works
 use url::Url;
 
 use crate::actions::{self, Completion, Poster};
-use crate::effects::RealRunner;
+use crate::effects::{RealRunner, claude_cli};
 use crate::hits::{Click, ClickEnv, Target, Targets};
 use crate::hotkey::{Hotkeys, Which};
 use crate::menu::{self, Command, MenuContext};
@@ -123,6 +125,8 @@ pub struct AppState {
     ticks: u64,
     /// The process scanner; `None` in fixture mode.
     procscan: Option<ProcScan>,
+    /// The `claude agents --json` fetcher; `None` in fixture mode or once its thread is gone.
+    agents: Option<AgentsFetch>,
 }
 
 /// `CLAUDE_SESSIONS_FRAME_LOG=1` also logs every scene rebuild (the renderer logs every node redraw).
@@ -288,6 +292,73 @@ fn step_scan(scan: &mut ProcScan, store: &mut Store, ticks: u64) -> bool {
     true
 }
 
+type AgentsResult = (Option<Vec<AgentEntry>>, AgentsSent);
+
+/// The `claude agents --json` worker thread: one job (a unit) in, one fetch result out.
+struct AgentsFetch {
+    jobs: Sender<AgentsSent>,
+    results: Receiver<AgentsResult>,
+    /// A fetch job was sent and its result has not come back yet; at most one runs at a time.
+    in_flight: bool,
+}
+
+/// Runs `claude agents --json`; `None` when HOME is unset, the binary is missing, it fails, times out or prints no JSON array.
+fn fetch_agents() -> Option<Vec<AgentEntry>> {
+    let claude = claude_cli()?;
+    let out = run_process(
+        &claude,
+        &["agents", "--json"],
+        Duration::from_secs(3),
+        true,
+        None,
+    )?;
+    agents::parse(out.as_bytes())
+}
+
+fn start_agents_fetch() -> Option<AgentsFetch> {
+    let (jobs, job_rx) = channel::<AgentsSent>();
+    let (result_tx, results) = channel();
+    spawn_named("claude-sessions.agents", move || {
+        for sent in job_rx {
+            if result_tx.send((fetch_agents(), sent)).is_err() {
+                break;
+            }
+        }
+    })
+    .then(|| AgentsFetch {
+        jobs,
+        results,
+        in_flight: false,
+    })
+}
+
+/// One tick of agents bookkeeping: takes finished fetches into `store`, starts the next one when the store says it is due.
+/// False once the fetch thread is gone.
+fn step_agents(fetch: &mut AgentsFetch, store: &mut Store) -> bool {
+    loop {
+        match fetch.results.try_recv() {
+            Ok((list, sent)) => {
+                fetch.in_flight = false;
+                store.set_agents(list, sent);
+            }
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => return false,
+        }
+    }
+    if !fetch.in_flight && store.agents_due() {
+        // The time is taken before the CLI runs, with the files it is sent for.
+        if fetch
+            .jobs
+            .send(store.agents_sent(SystemTime::now()))
+            .is_err()
+        {
+            return false;
+        }
+        fetch.in_flight = true;
+    }
+    true
+}
+
 /// Runs `f` with the state borrowed. A failed borrow is a re-entrancy bug: debug builds panic, release builds drop
 /// the event.
 fn with_state<R>(weak: &WeakState, f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
@@ -389,6 +460,7 @@ impl AppState {
         let now = self.now();
         self.pick_up_credentials();
         if self.fixture.is_none() {
+            self.fetch_agents_list();
             self.refresh_and_chime(now);
             self.ticks += 1;
             self.scan_processes();
@@ -485,6 +557,18 @@ impl AppState {
             // The scanner thread is gone: an empty table lets the store prune and the widget hide, and no more jobs go out.
             self.procscan = None;
             self.store.set_procs(ProcTable::default());
+        }
+    }
+
+    /// Takes a finished `claude agents --json` fetch into the store and starts the next when due. A dead thread drops the fetcher
+    /// and the store's list (the fallback rule).
+    fn fetch_agents_list(&mut self) {
+        let Some(fetch) = &mut self.agents else {
+            return;
+        };
+        if !step_agents(fetch, &mut self.store) {
+            self.agents = None;
+            self.store.clear_agents();
         }
     }
 
@@ -1804,6 +1888,7 @@ fn start() -> Running {
         // No scanner: an empty table lets the store prune and the widget hide.
         store.set_procs(ProcTable::default());
     }
+    let agents = fixture_free.then(start_agents_fetch).flatten();
     let (tx, completions) = channel();
     let poster: Poster = Arc::new(move |c| {
         if tx.send(c).is_ok() {
@@ -1832,6 +1917,7 @@ fn start() -> Running {
         focus_gen: 0,
         ticks: 0,
         procscan,
+        agents,
     }));
     let weak = Rc::downgrade(&shared);
     APP.with(|a| *a.borrow_mut() = Some(weak.clone()));
@@ -1945,6 +2031,89 @@ mod tests {
             !step_scan(&mut scan, &mut store, 1),
             "the reply channel is dead"
         );
+    }
+
+    fn agents_pair() -> (AgentsFetch, Receiver<AgentsSent>, Sender<AgentsResult>) {
+        let (jobs, job_rx) = channel();
+        let (result_tx, results) = channel();
+        let fetch = AgentsFetch {
+            jobs,
+            results,
+            in_flight: false,
+        };
+        (fetch, job_rx, result_tx)
+    }
+
+    /// Session files of this very process (so they are live), each an interactive terminal session.
+    fn store_with_sessions(dir: &std::path::Path, ids: &[&str]) -> Store {
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        for id in ids {
+            let o = serde_json::json!({"pid": std::process::id(), "sessionId": id, "name": id,
+                "kind": "interactive", "entrypoint": "cli", "status": "idle"});
+            std::fs::write(dir.join(format!("sessions/{id}.json")), o.to_string()).unwrap();
+        }
+        let mut store = empty_store(dir);
+        store.refresh(SystemTime::now());
+        store
+    }
+
+    fn entry(id: &str) -> AgentEntry {
+        AgentEntry {
+            session_id: id.into(),
+            kind: "interactive".into(),
+            pid: 1,
+        }
+    }
+
+    #[test]
+    fn step_agents_sends_a_job_only_when_due() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut empty = empty_store(dir.path());
+        let (mut fetch, job_rx, result_tx) = agents_pair();
+        assert!(step_agents(&mut fetch, &mut empty));
+        assert!(job_rx.try_recv().is_err(), "not due without session files");
+        assert!(!fetch.in_flight);
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = store_with_sessions(dir.path(), &["s"]);
+        assert!(step_agents(&mut fetch, &mut store));
+        let sent = job_rx.try_recv().unwrap();
+        assert!(fetch.in_flight);
+        assert!(step_agents(&mut fetch, &mut store));
+        assert!(job_rx.try_recv().is_err(), "one job at a time");
+        result_tx.send((Some(Vec::new()), sent)).unwrap();
+        assert!(step_agents(&mut fetch, &mut store));
+        assert!(!fetch.in_flight);
+        assert!(job_rx.try_recv().is_err(), "just fetched, not due again");
+        drop(job_rx);
+        let (mut fetch, job_rx, _result_tx) = agents_pair();
+        drop(job_rx);
+        assert!(!step_agents(
+            &mut fetch,
+            &mut store_with_sessions(dir.path(), &["s"])
+        ));
+    }
+
+    #[test]
+    fn agents_fetch_keeps_last_good_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = store_with_sessions(dir.path(), &["a", "b"]);
+        let (mut fetch, _job_rx, result_tx) = agents_pair();
+        let sent = store.agents_sent(SystemTime::now());
+        result_tx
+            .send((Some(vec![entry("a")]), sent.clone()))
+            .unwrap();
+        result_tx.send((None, sent)).unwrap();
+        assert!(step_agents(&mut fetch, &mut store));
+        assert!(fetch.results.try_recv().is_err(), "both results drained");
+        store.refresh(SystemTime::now());
+        let ids: Vec<String> = store
+            .snapshot()
+            .sessions
+            .iter()
+            .map(|s| s.id.clone())
+            .collect();
+        assert_eq!(ids, ["a"], "b stays hidden after the failed fetch");
     }
 
     #[test]

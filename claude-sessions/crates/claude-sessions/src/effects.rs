@@ -17,6 +17,11 @@ use url::Url;
 
 use crate::actions::{Completion, EffectRunner, Pending, Poster};
 
+/// The Claude Code CLI: `$HOME/.local/bin/claude`; `None` when HOME is unset.
+pub(crate) fn claude_cli() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/claude"))
+}
+
 /// Seconds an AppleScript call may take before it fails (Swift `CmuxJump.run` timeouts).
 const SCRIPT_TIMEOUT: u32 = 5;
 
@@ -110,7 +115,7 @@ impl EffectRunner for RealRunner {
     }
 
     fn stop_job(&mut self, row: &BackgroundRow, key: SendKey) {
-        let claude = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/claude"));
+        let claude = claude_cli();
         let job_id = row.job_id.clone();
         self.spawn(move |poster| {
             let ok = claude.is_some_and(|claude| cmux::stop_job(&claude, &job_id));

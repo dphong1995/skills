@@ -10,6 +10,7 @@ mod sends;
 use self::links::{ButtonEntry, buttons, help, menu};
 pub use self::links::{PR_LIST_MAX, display_status, link_text, pr_item, pr_tone};
 pub use self::model::*;
+use crate::agents::{AgentEntry, AgentKey, AgentsSent};
 use crate::closed_sessions::{ClosedSession, ClosedSessions, ClosedStore};
 use crate::credentials::{ConnectionState, Service};
 use crate::feed::{self, BlockState, FeedMonitor, FeedQuestion};
@@ -26,7 +27,7 @@ use crate::tasks::{self, Todo};
 use crate::time::{add_secs, secs_since};
 use crate::transcript::{self, MainTurn, PendingState};
 use crate::transcript_scanner::{ScanResult, ScanTarget, TranscriptScanner};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use unicode_segmentation::UnicodeSegmentation;
@@ -36,6 +37,8 @@ const DEPARTED_WINDOW: f64 = 10.0;
 const SEND_TIMEOUT: f64 = 15.0;
 const HIDE_AFTER: f64 = 30.0;
 const PEEK_FOR: f64 = 5.0;
+const AGENTS_REFRESH: f64 = 30.0;
+const AGENTS_MIN_GAP: f64 = 2.0;
 const PR_STALE_AFTER: f64 = 300.0;
 const TAIL_BYTES: u64 = 262_144;
 
@@ -96,8 +99,6 @@ enum Branches {
 
 #[derive(Default)]
 struct Cached {
-    /// The conversation the entry was read from.
-    conv: String,
     since: Option<SystemTime>,
     size: i64,
     reply: Option<String>,
@@ -119,14 +120,12 @@ struct TodoCache {
 }
 
 struct Head {
-    conv: String,
     prompt: Option<String>,
     size: u64,
 }
 
 #[derive(Clone)]
 struct Activity {
-    conv: String,
     offset: u64,
     text: Option<String>,
     turn: Option<MainTurn>,
@@ -217,6 +216,11 @@ pub struct Store {
     pids: HashMap<String, i32>,
     /// Live background jobs of the last refresh (job sessionId -> job pid): the ids their tool processes carry.
     job_pids: HashMap<String, i32>,
+    /// `claude agents --json` as last fetched with the files it was sent for; a failed fetch keeps it.
+    agents: Option<(Vec<AgentEntry>, AgentsSent)>,
+    /// The parsed, non-spare session files the last refresh saw, and those at the last fetch attempt.
+    agent_keys: BTreeSet<AgentKey>,
+    agents_tried: Option<AgentsSent>,
     last_status: HashMap<String, String>,
     last_question: HashMap<String, FeedQuestion>,
     announced_question: HashMap<String, String>,
@@ -307,6 +311,9 @@ impl Store {
             last_focused: None,
             pids: HashMap::new(),
             job_pids: HashMap::new(),
+            agents: None,
+            agent_keys: BTreeSet::new(),
+            agents_tried: None,
             procs: ProcTable::default(),
             procs_at: UNIX_EPOCH,
             procs_seen: false,
@@ -466,8 +473,43 @@ impl Store {
         }
     }
 
-    /// Live session id -> claude pid, as of the last refresh, plus every live background job's sessionId -> its pid (its
-    /// tool processes are tagged with the job's id, merged into a viewer's row or not).
+    /// What a fetch started at `at` is sent for: the session files of the last refresh.
+    pub fn agents_sent(&self, at: SystemTime) -> AgentsSent {
+        AgentsSent {
+            at,
+            keys: self.agent_keys.clone(),
+        }
+    }
+
+    /// Stores the result of a `claude agents --json` fetch: `Some` replaces the list, `None` (a failed fetch) keeps the last good one.
+    pub fn set_agents(&mut self, list: Option<Vec<AgentEntry>>, sent: AgentsSent) {
+        if let Some(list) = list {
+            self.agents = Some((list, sent.clone()));
+        }
+        self.agents_tried = Some(sent);
+    }
+
+    /// Forgets the list (the fetch thread is gone): the session files decide again.
+    pub fn clear_agents(&mut self) {
+        self.agents = None;
+    }
+
+    /// Whether to fetch the agents list: the set of session files (id, kind, parked job, unwatched) changed since the last
+    /// attempt, or 30 s passed; never within 2 s of the last attempt or while there are no session files.
+    pub fn agents_due(&self) -> bool {
+        if self.agent_keys.is_empty() {
+            return false;
+        }
+        let Some(tried) = &self.agents_tried else {
+            return true;
+        };
+        let since = secs_since(self.now, tried.at);
+        since < -AGENTS_MIN_GAP
+            || since >= AGENTS_MIN_GAP && (self.agent_keys != tried.keys || since >= AGENTS_REFRESH)
+    }
+
+    /// Live session id -> claude pid, as of the last refresh, plus every live unwatched background job's sessionId -> its pid (its
+    /// tool processes are tagged with the job's id).
     pub fn live_pids(&self) -> HashMap<String, i32> {
         let mut pids = self.job_pids.clone();
         pids.extend(self.pids.iter().map(|(k, v)| (k.clone(), *v)));
@@ -483,19 +525,6 @@ impl Store {
             .chain(&table.closed)
             .flat_map(|s| s.targets())
             .any(|t| targets.contains(&t))
-    }
-
-    /// The live processes by row id: a row merged with a job shows the processes tagged with the job's id.
-    fn row_procs(&self) -> HashMap<String, SessionProcs> {
-        let mut live = self.procs.live.clone();
-        for s in &self.sessions {
-            if let Some(conv) = &s.conversation_id
-                && let Some(p) = live.remove(conv)
-            {
-                live.insert(s.id.clone(), p);
-            }
-        }
-        live
     }
 
     fn closed_rows(&self) -> Vec<ClosedRow> {
@@ -577,7 +606,7 @@ impl Store {
         Snapshot {
             sessions: self.sessions.clone(),
             closed: self.closed.items().to_vec(),
-            procs: self.row_procs(),
+            procs: self.procs.live.clone(),
             closed_rows: self.closed_rows(),
             background: self.background.clone(),
             quota: self.quota.clone(),

@@ -140,8 +140,10 @@ pub struct Session {
     pub started: Option<SystemTime>,
     /// `parkedJobId` of a viewer whose conversation runs as a background job.
     pub parked_job_id: Option<String>,
-    /// The job's sessionId on a row merged with its parked job; the conversation's transcript and tasks live under it.
-    pub conversation_id: Option<String>,
+    /// `unwatched` of a `bg` session: no tab shows the job.
+    pub unwatched: bool,
+    /// The session file's `entrypoint` (`cli` for a terminal session).
+    pub entrypoint: Option<String>,
 }
 
 impl Session {
@@ -176,13 +178,9 @@ impl Session {
             job_id: None,
             started: None,
             parked_job_id: None,
-            conversation_id: None,
+            unwatched: false,
+            entrypoint: None,
         }
-    }
-
-    /// The id the transcript and task files are named by: the parked job's on a merged row, else `id`.
-    pub fn conversation(&self) -> &str {
-        self.conversation_id.as_deref().unwrap_or(&self.id)
     }
 
     /// `idle` while only background agents or a background shell command run, else the raw `status`.
@@ -266,8 +264,7 @@ impl Session {
 
     pub fn closed(&self, at: SystemTime) -> ClosedSession {
         ClosedSession {
-            // A tab that parked a job resumes the job's conversation: the viewer's own id has only a stub.
-            id: self.conversation().to_string(),
+            id: self.id.clone(),
             title: self.title().to_string(),
             cwd: self.cwd.clone(),
             branch: self.branch.clone(),

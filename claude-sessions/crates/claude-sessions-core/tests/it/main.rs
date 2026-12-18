@@ -2,6 +2,7 @@
 
 mod support;
 
+mod agents;
 mod closed_sessions;
 mod cmux;
 mod code_rabbit;

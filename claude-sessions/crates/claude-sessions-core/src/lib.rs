@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod action;
+pub mod agents;
 pub mod basic_auth_http;
 pub mod bitbucket;
 pub mod closed_sessions;

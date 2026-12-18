@@ -1,7 +1,7 @@
-//! Background jobs: a viewer tab and its parked job are one row; a job with no viewer goes to `snapshot.background`.
+//! Background jobs: a watched job is an ordinary row; only an unwatched job goes to `snapshot.background`.
 
 use super::*;
-use claude_sessions_core::feed::FeedMonitor;
+use claude_sessions_core::agents::AgentEntry;
 use claude_sessions_core::procs::{ProcTable, SessionProcs};
 use serde_json::json;
 use std::process::{Child, Command};
@@ -33,8 +33,8 @@ fn viewer(dir: &std::path::Path, pid: i32, status: &str) {
         dir,
         VIEWER,
         json!({"pid": pid, "sessionId": VIEWER, "cwd": CWD, "kind": "interactive",
-            "name": "talo6-dct-frontend-2d", "nameSource": "derived", "status": status,
-            "parkedJobId": "eea5776c"}),
+            "name": "talo6-dct-frontend-2d", "nameSource": "derived", "status": status, "startedAt": 1000.0,
+            "parkedJobId": "eea5776c", "entrypoint": "cli"}),
     );
 }
 
@@ -52,7 +52,7 @@ fn orphan(dir: &std::path::Path, pid: i32) {
         dir,
         ORPHAN,
         json!({"pid": pid, "sessionId": ORPHAN, "kind": "bg", "name": "role_home",
-            "jobId": "b8aa8b4a", "status": "idle"}),
+            "jobId": "b8aa8b4a", "cwd": CWD, "status": "idle", "startedAt": 1000.0}),
     );
 }
 
@@ -61,7 +61,7 @@ fn plain(dir: &std::path::Path, pid: i32) {
         dir,
         "65d2e58b",
         json!({"pid": pid, "sessionId": "65d2e58b", "kind": "interactive", "name": "skills-repo-12",
-            "status": "idle"}),
+            "status": "idle", "startedAt": 1000.0, "entrypoint": "cli"}),
     );
 }
 
@@ -69,33 +69,244 @@ fn reply(projects: &std::path::Path, id: &str, text: &str) {
     write_transcript(projects, CWD, id, &[assistant_line(Some(text), false)]);
 }
 
+const PLAIN: &str = "65d2e58b";
+
+fn agent(id: &str) -> AgentEntry {
+    AgentEntry {
+        session_id: id.into(),
+        kind: String::new(),
+        pid: 0,
+    }
+}
+
+fn names(store: &Store) -> Vec<String> {
+    let mut n: Vec<String> = store.sessions.iter().map(|s| s.name.clone()).collect();
+    n.sort();
+    n
+}
+
+/// The 10:11 files: a viewer that parked eea5776c, that unwatched job, the watched role_home job and a plain tab.
+fn tabs(dir: &std::path::Path, projects: &std::path::Path, kids: &[Child]) {
+    let pid = |i: usize| kids[i].id() as i32;
+    viewer(dir, pid(0), "idle");
+    job(dir, pid(1), "idle");
+    orphan(dir, pid(2));
+    plain(dir, pid(3));
+    reply(projects, ORPHAN, "orphan reply");
+}
+
+/// Stores a list fetched now for the session files the store saw at its last refresh.
+fn set_list(store: &mut Store, ids: &[&str]) {
+    let sent = store.agents_sent(SystemTime::now());
+    store.set_agents(Some(ids.iter().map(|i| agent(i)).collect()), sent);
+}
+
+fn four() -> Vec<Child> {
+    (0..4).map(|_| sleeper()).collect()
+}
+
 #[test]
-fn cmux_tabs_show_one_row_each() {
+fn tabs_show_the_watched_job_not_the_viewer() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
-    let kids: Vec<Child> = (0..4).map(|_| sleeper()).collect();
-    let pid = |i: usize| kids[i].id() as i32;
-    viewer(dir.path(), pid(0), "idle");
-    job(dir.path(), pid(1), "idle");
-    orphan(dir.path(), pid(2));
-    plain(dir.path(), pid(3));
-    reply(projects.path(), JOB, "from the job");
-    reply(projects.path(), ORPHAN, "orphan reply");
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
     store.refresh(SystemTime::now());
-    let snap = store.snapshot();
-    let mut names: Vec<&str> = snap.sessions.iter().map(|s| s.name.as_str()).collect();
-    names.sort();
-    assert_eq!(names, vec!["skills-repo-12", "talo6-dct-frontend-2d"]);
-    assert!(snap.sessions.iter().all(|s| s.id != JOB));
-    assert_eq!(snap.background.len(), 1);
-    assert_eq!(snap.background[0].name, "role_home");
-    assert_eq!(snap.background[0].job_id, "b8aa8b4a");
-    assert_eq!(snap.background[0].id, ORPHAN);
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    assert!(store.snapshot().background.is_empty());
+    // The same with an agents list fetched after every startedAt that holds only the watched job and the plain tab.
+    set_list(&mut store, &[ORPHAN, PLAIN]);
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    assert!(store.snapshot().background.is_empty());
     kids.into_iter().for_each(end);
 }
 
 #[test]
-fn merged_row_keeps_viewer_id_and_pid() {
+fn parked_job_with_transcript_goes_to_chay_nen() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
+    reply(projects.path(), JOB, "from the job");
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    let bg = store.snapshot().background;
+    assert_eq!(bg.len(), 1);
+    assert_eq!(bg[0].id, JOB);
+    assert_eq!(bg[0].job_id, "eea5776c");
+    kids.into_iter().for_each(end);
+}
+
+#[test]
+fn watched_job_is_an_ordinary_row() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let a = sleeper();
+    orphan(dir.path(), a.id() as i32);
+    reply(projects.path(), ORPHAN, "orphan reply");
+    store.refresh(SystemTime::now());
+    assert_eq!(store.sessions.len(), 1);
+    let s = &store.sessions[0];
+    assert_eq!(s.id, ORPHAN);
+    assert_eq!(s.status, "idle");
+    assert_eq!(s.last_reply.as_deref(), Some("orphan reply"));
+    assert!(store.snapshot().background.is_empty());
+    end(a);
+}
+
+#[test]
+fn new_session_shows_before_the_agents_list_knows_it() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let a = sleeper();
+    set_list(&mut store, &[ORPHAN]);
+    // The file appeared after the fetch was sent: the list cannot cover it.
+    put_json(
+        dir.path(),
+        PLAIN,
+        json!({"pid": a.id(), "sessionId": PLAIN, "kind": "interactive", "name": "fresh",
+            "status": "idle", "startedAt": 1000.0, "entrypoint": "cli"}),
+    );
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["fresh"]);
+    end(a);
+}
+
+#[test]
+fn clear_in_the_same_file_shows_the_new_session_at_once() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
+    store.refresh(SystemTime::now());
+    set_list(&mut store, &[ORPHAN]);
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["role_home"]);
+    // /clear: same file, same startedAt, new sessionId.
+    put_json(
+        dir.path(),
+        "65d2e58b",
+        json!({"pid": kids[3].id(), "sessionId": "cleared", "kind": "interactive", "name": "cleared",
+            "status": "idle", "startedAt": 1000.0, "entrypoint": "cli"}),
+    );
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["cleared", "role_home"]);
+    kids.into_iter().for_each(end);
+}
+
+#[test]
+fn only_cli_sessions_are_hidden_by_the_list() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
+    put_json(
+        dir.path(),
+        "65d2e58b",
+        json!({"pid": kids[3].id(), "sessionId": PLAIN, "kind": "interactive", "name": "in vscode",
+            "status": "idle", "startedAt": 1000.0, "entrypoint": "claude-vscode"}),
+    );
+    store.refresh(SystemTime::now());
+    set_list(&mut store, &[ORPHAN]);
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["in vscode", "role_home"]);
+    kids.into_iter().for_each(end);
+}
+
+#[test]
+fn an_empty_or_foreign_list_is_not_used() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
+    store.refresh(SystemTime::now());
+    set_list(&mut store, &[]);
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    set_list(&mut store, &["unknown"]);
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    kids.into_iter().for_each(end);
+}
+
+#[test]
+fn an_old_list_or_a_dead_fetcher_falls_back_to_files() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
+    let t0 = SystemTime::now();
+    store.refresh(t0);
+    let sent = store.agents_sent(t0);
+    store.set_agents(Some(vec![agent(ORPHAN)]), sent);
+    store.refresh(secs(t0, 59));
+    assert_eq!(names(&store), ["role_home"]);
+    store.refresh(secs(t0, 61));
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    store.refresh(secs(t0, 62));
+    let sent = store.agents_sent(secs(t0, 62));
+    store.set_agents(Some(vec![agent(ORPHAN)]), sent);
+    store.refresh(secs(t0, 63));
+    assert_eq!(names(&store), ["role_home"]);
+    store.clear_agents();
+    store.refresh(secs(t0, 64));
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    kids.into_iter().for_each(end);
+}
+
+#[test]
+fn a_list_from_the_future_is_not_used_and_a_fetch_is_due() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
+    let t0 = SystemTime::now();
+    store.refresh(secs(t0, 100));
+    let sent = store.agents_sent(secs(t0, 100));
+    store.set_agents(Some(vec![agent(ORPHAN)]), sent);
+    // The wall clock moved back: the list is older than any age, so the files decide and a refetch is due.
+    store.refresh(t0);
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    assert!(store.agents_due());
+    kids.into_iter().for_each(end);
+}
+
+#[test]
+fn agents_list_hides_what_it_omits() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
+    store.refresh(SystemTime::now());
+    set_list(&mut store, &[ORPHAN]);
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["role_home"]);
+    kids.into_iter().for_each(end);
+}
+
+#[test]
+fn agents_failure_falls_back_to_files() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let kids = four();
+    tabs(dir.path(), projects.path(), &kids);
+    store.refresh(SystemTime::now());
+    let sent = store.agents_sent(SystemTime::now());
+    store.set_agents(None, sent);
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
+    // A failure after a good list keeps the list.
+    set_list(&mut store, &[ORPHAN]);
+    let sent = store.agents_sent(SystemTime::now());
+    store.set_agents(None, sent);
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["role_home"]);
+    kids.into_iter().for_each(end);
+}
+
+#[test]
+fn viewer_shown_when_no_watched_job() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
     let (a, b) = (sleeper(), sleeper());
@@ -103,40 +314,60 @@ fn merged_row_keeps_viewer_id_and_pid() {
     job(dir.path(), b.id() as i32, "busy");
     reply(projects.path(), JOB, "from the job");
     store.refresh(SystemTime::now());
-    assert_eq!(store.sessions.len(), 1);
-    let s = &store.sessions[0];
-    assert_eq!(s.id, VIEWER);
-    assert_eq!(s.pid, a.id() as i32);
-    assert_eq!(s.conversation(), JOB);
-    assert_eq!(s.status, "busy");
-    put_json(
-        dir.path(),
-        JOB,
-        json!({"pid": b.id(), "sessionId": JOB, "kind": "bg", "name": "eea5776c",
-            "jobId": "eea5776c", "status": "idle"}),
-    );
-    store.refresh(SystemTime::now());
-    assert_eq!(
-        store.sessions[0].last_reply.as_deref(),
-        Some("from the job")
-    );
+    assert_eq!(names(&store), ["talo6-dct-frontend-2d"]);
+    assert_eq!(store.snapshot().background.len(), 1);
     end(a);
     end(b);
 }
 
 #[test]
-fn viewer_without_live_job_keeps_its_row() {
+fn agents_due_follows_the_session_files() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
+    let t0 = SystemTime::now();
+    store.refresh(t0);
+    assert!(!store.agents_due());
     let a = sleeper();
-    viewer(dir.path(), a.id() as i32, "idle");
-    job(dir.path(), 999_999, "idle");
-    store.refresh(SystemTime::now());
-    assert_eq!(store.sessions.len(), 1);
-    assert_eq!(store.sessions[0].id, VIEWER);
-    assert_eq!(store.sessions[0].conversation(), VIEWER);
-    assert!(store.snapshot().background.is_empty());
+    plain(dir.path(), a.id() as i32);
+    store.refresh(t0);
+    assert!(store.agents_due());
+    store.set_agents(Some(vec![]), store.agents_sent(t0));
+    assert!(!store.agents_due());
+    store.refresh(secs(t0, 31));
+    assert!(store.agents_due());
     end(a);
+}
+
+#[test]
+fn agents_due_ignores_status_rewrites_and_keeps_a_gap() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let t0 = SystemTime::now();
+    let (a, b) = (sleeper(), sleeper());
+    plain(dir.path(), a.id() as i32);
+    store.refresh(t0);
+    store.set_agents(Some(vec![]), store.agents_sent(t0));
+    // Only the status changes: the file is rewritten but nothing the list depends on moved.
+    put_json(
+        dir.path(),
+        "65d2e58b",
+        json!({"pid": a.id(), "sessionId": "65d2e58b", "kind": "interactive", "name": "skills-repo-12",
+            "status": "busy", "startedAt": 1000.0, "entrypoint": "cli", "statusUpdatedAt": 5000.0}),
+    );
+    store.refresh(secs(t0, 5));
+    assert!(!store.agents_due());
+    // A new session file is due, but not within 2 s of the last fetch.
+    put_json(
+        dir.path(),
+        VIEWER,
+        json!({"pid": b.id(), "sessionId": VIEWER, "kind": "interactive", "name": "v", "status": "idle"}),
+    );
+    store.refresh(secs(t0, 1));
+    assert!(!store.agents_due());
+    store.refresh(secs(t0, 3));
+    assert!(store.agents_due());
+    end(a);
+    end(b);
 }
 
 #[test]
@@ -144,7 +375,7 @@ fn orphan_job_without_transcript_is_hidden() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
     let a = sleeper();
-    orphan(dir.path(), a.id() as i32);
+    job(dir.path(), a.id() as i32, "idle");
     store.refresh(SystemTime::now());
     assert!(store.sessions.is_empty());
     assert!(store.snapshot().background.is_empty());
@@ -159,7 +390,6 @@ fn files_without_kind_are_unchanged() {
     store.refresh(SystemTime::now());
     assert_eq!(store.sessions.len(), 1);
     assert_eq!(store.sessions[0].kind, None);
-    assert_eq!(store.sessions[0].conversation(), "a");
     assert!(store.snapshot().background.is_empty());
 }
 
@@ -175,45 +405,16 @@ fn put_orphan(
         dir,
         id,
         json!({"pid": pid, "sessionId": id, "kind": "bg", "name": id, "jobId": job, "cwd": CWD,
-            "status": "idle", "statusUpdatedAt": status_at_ms, "startedAt": started_ms}),
+            "unwatched": true, "status": "idle", "statusUpdatedAt": status_at_ms, "startedAt": started_ms}),
     );
 }
 
 #[test]
-fn feed_question_of_the_job_reaches_the_merged_row() {
-    let (dir, projects) = (make_temp_dir(), make_temp_dir());
-    let t = FakeFeedTransport::new();
-    *t.items.lock().unwrap() = vec![feed_item("R1", JOB, SystemTime::now())];
-    let mut store = make_store_with(
-        dir.path(),
-        StoreSetup {
-            projects: Some(projects.path().into()),
-            feed: Some(FeedMonitor::without_worker(t.clone())),
-            ..Default::default()
-        },
-    );
-    let (a, b) = (sleeper(), sleeper());
-    viewer(dir.path(), a.id() as i32, "idle");
-    job(dir.path(), b.id() as i32, "busy");
-    store.refresh(SystemTime::now());
-    assert_eq!(store.sessions.len(), 1);
-    let s = &store.sessions[0];
-    assert_eq!(s.id, VIEWER);
-    assert_eq!(
-        s.question.as_ref().map(|q| q.request_id.as_str()),
-        Some("R1")
-    );
-    assert!(s.question_live);
-    end(a);
-    end(b);
-}
-
-#[test]
-fn orphan_job_without_transcript_keeps_its_lookup_memo() {
+fn unwatched_job_without_transcript_keeps_its_lookup_memo() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
     let a = sleeper();
-    orphan(dir.path(), a.id() as i32);
+    job(dir.path(), a.id() as i32, "idle");
     store.refresh(SystemTime::now());
     store.refresh(SystemTime::now());
     assert_eq!(store.cache_counts()["urlTried"], 1);
@@ -221,26 +422,22 @@ fn orphan_job_without_transcript_keeps_its_lookup_memo() {
 }
 
 #[test]
-fn job_processes_show_under_the_merged_row_and_orphans_count_as_live() {
+fn processes_of_an_unwatched_job_are_not_leftovers() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
-    let kids: Vec<Child> = (0..3).map(|_| sleeper()).collect();
+    let kids: Vec<Child> = (0..2).map(|_| sleeper()).collect();
     let pid = |i: usize| kids[i].id() as i32;
-    viewer(dir.path(), pid(0), "idle");
+    orphan(dir.path(), pid(0));
     job(dir.path(), pid(1), "busy");
-    orphan(dir.path(), pid(2));
     store.refresh(SystemTime::now());
     let live = store.live_pids();
-    assert_eq!(live.get(VIEWER), Some(&pid(0)));
+    assert_eq!(live.get(ORPHAN), Some(&pid(0)));
     assert_eq!(live.get(JOB), Some(&pid(1)));
-    assert_eq!(live.get(ORPHAN), Some(&pid(2)));
-    // The row stays keyed by the viewer for focus and surfaces.
-    assert_eq!(store.pid_of(JOB), None);
     let mut table = ProcTable::default();
     table.live.insert(
-        JOB.to_string(),
+        ORPHAN.to_string(),
         SessionProcs {
-            session: JOB.to_string(),
+            session: ORPHAN.to_string(),
             commands: vec![],
             claude_and_mcp: None,
             pwd: None,
@@ -250,8 +447,8 @@ fn job_processes_show_under_the_merged_row_and_orphans_count_as_live() {
     store.set_procs(table);
     let snap = store.snapshot();
     assert_eq!(
-        snap.procs.get(VIEWER).map(|p| p.session.as_str()),
-        Some(JOB)
+        snap.procs.get(ORPHAN).map(|p| p.session.as_str()),
+        Some(ORPHAN)
     );
     kids.into_iter().for_each(end);
 }
@@ -281,67 +478,39 @@ fn background_rows_keep_started_order_when_status_flips() {
     reply(projects.path(), "j1-session", "one");
     reply(projects.path(), "j2-session", "two");
     store.refresh(SystemTime::now());
-    let order = |s: &Store| -> Vec<String> {
-        s.snapshot()
-            .background
-            .iter()
-            .map(|r| r.job_id.clone())
-            .collect()
-    };
-    assert_eq!(order(&store), ["aaaaaaaa", "bbbbbbbb"]);
+    let order: Vec<String> = store
+        .snapshot()
+        .background
+        .iter()
+        .map(|r| r.job_id.clone())
+        .collect();
+    assert_eq!(order, ["aaaaaaaa", "bbbbbbbb"]);
     end(a);
     end(b);
 }
 
 #[test]
-fn closed_merged_tab_resumes_the_job_conversation_and_is_not_listed_while_the_job_runs() {
+fn closed_list_does_not_repeat_a_running_background_row() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
     let (a, b) = (sleeper(), sleeper());
-    viewer(dir.path(), a.id() as i32, "idle");
-    job(dir.path(), b.id() as i32, "idle");
-    reply(projects.path(), JOB, "from the job");
-    store.refresh(SystemTime::now());
-    assert_eq!(store.sessions.len(), 1);
-    end(a);
-    store.refresh(SystemTime::now());
-    let snap = store.snapshot();
-    assert_eq!(snap.closed.len(), 1);
-    assert_eq!(snap.closed[0].id, JOB);
-    // The job is a live background row now: `Vừa đóng` does not list it a second time.
-    assert_eq!(snap.background.len(), 1);
-    assert_eq!(snap.background[0].id, JOB);
-    assert!(snap.closed_rows.iter().all(|r| r.id != JOB));
-    end(b);
-}
-
-#[test]
-fn reopening_a_closed_merged_tab_takes_its_job_out_of_the_closed_list() {
-    let (dir, projects) = (make_temp_dir(), make_temp_dir());
-    let mut store = with_projects(dir.path(), projects.path());
-    let (a, b) = (sleeper(), sleeper());
-    viewer(dir.path(), a.id() as i32, "idle");
-    job(dir.path(), b.id() as i32, "idle");
-    reply(projects.path(), JOB, "from the job");
+    put_json(
+        dir.path(),
+        JOB,
+        json!({"pid": a.id(), "sessionId": JOB, "cwd": CWD, "kind": "interactive", "name": "was a tab",
+            "status": "idle"}),
+    );
     store.refresh(SystemTime::now());
     end(a);
     store.refresh(SystemTime::now());
     assert_eq!(store.snapshot().closed.len(), 1);
-    // `claude attach`: a new viewer parks the same job and merges with it.
-    let c = sleeper();
-    put_json(
-        dir.path(),
-        "second-viewer",
-        json!({"pid": c.id(), "sessionId": "second-viewer", "cwd": CWD, "kind": "interactive",
-            "name": "again", "status": "idle", "parkedJobId": "eea5776c"}),
-    );
+    job(dir.path(), b.id() as i32, "idle");
+    reply(projects.path(), JOB, "from the job");
     store.refresh(SystemTime::now());
     let snap = store.snapshot();
-    assert_eq!(snap.sessions.len(), 1);
-    assert_eq!(snap.sessions[0].conversation(), JOB);
-    assert!(snap.closed.is_empty(), "{:?}", snap.closed);
+    assert_eq!(snap.background.len(), 1);
+    assert!(snap.closed_rows.iter().all(|r| r.id != JOB));
     end(b);
-    end(c);
 }
 
 #[test]
@@ -349,52 +518,12 @@ fn only_background_jobs_keep_the_widget_shown() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
     let a = sleeper();
-    orphan(dir.path(), a.id() as i32);
-    reply(projects.path(), ORPHAN, "orphan reply");
+    job(dir.path(), a.id() as i32, "idle");
+    reply(projects.path(), JOB, "job reply");
     let t0 = SystemTime::now();
     store.refresh(t0);
     store.refresh(secs(t0, 3600));
     assert_eq!(store.snapshot().background.len(), 1);
     assert!(!store.hidden());
     end(a);
-}
-
-#[test]
-fn activity_follows_the_conversation_when_a_viewer_parks_a_job() {
-    let (dir, projects) = (make_temp_dir(), make_temp_dir());
-    let mut store = with_projects(dir.path(), projects.path());
-    let (a, b) = (sleeper(), sleeper());
-    let bash = |cmd: &str| tool_use_line("t1", "Bash", json!({"command": cmd}), false);
-    write_transcript(
-        projects.path(),
-        CWD,
-        VIEWER,
-        &[bash("viewer-cmd"), String::new()],
-    );
-    put_json(
-        dir.path(),
-        VIEWER,
-        json!({"pid": a.id(), "sessionId": VIEWER, "cwd": CWD, "kind": "interactive",
-            "name": "v", "status": "busy"}),
-    );
-    store.refresh(SystemTime::now());
-    assert_eq!(
-        store.sessions[0].activity.as_deref(),
-        Some("Bash: viewer-cmd")
-    );
-    // The viewer parks a job: the row now reads the job's transcript, longer than the viewer's.
-    viewer(dir.path(), a.id() as i32, "busy");
-    job(dir.path(), b.id() as i32, "busy");
-    let filler = assistant_line(Some(&"x".repeat(300)), false);
-    write_transcript(
-        projects.path(),
-        CWD,
-        JOB,
-        &[bash("job-cmd"), filler.clone(), filler, String::new()],
-    );
-    store.refresh(SystemTime::now());
-    assert_eq!(store.sessions[0].conversation(), JOB);
-    assert_eq!(store.sessions[0].activity.as_deref(), Some("Bash: job-cmd"));
-    end(a);
-    end(b);
 }

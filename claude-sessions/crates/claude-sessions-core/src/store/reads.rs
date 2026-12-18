@@ -67,26 +67,7 @@ impl Store {
             .is_some_and(|h| h.prompt.is_some() || h.size > transcript::HEAD_BYTES as u64)
     }
 
-    /// Drops what the caches hold for row `id` when it was read from another conversation (a viewer parked a job, or its job ended).
-    pub(super) fn forget_moved(&mut self, id: &str, conv: &str) {
-        if self.heads.get(id).is_some_and(|h| h.conv != conv) {
-            self.heads.remove(id);
-        }
-        if self.cache.get(id).is_some_and(|c| c.conv != conv) {
-            self.cache.remove(id);
-        }
-        if self.activities.get(id).is_some_and(|a| a.conv != conv) {
-            self.activities.remove(id);
-        }
-    }
-
-    pub(super) fn read_head(
-        &mut self,
-        id: &str,
-        conv: &str,
-        url: Option<&Path>,
-        size: u64,
-    ) -> Option<String> {
+    pub(super) fn read_head(&mut self, id: &str, url: Option<&Path>, size: u64) -> Option<String> {
         let url = url?;
         if let Some(h) = self.heads.get(id)
             && (self.head_is_final(id) || h.size == size)
@@ -99,7 +80,6 @@ impl Store {
         self.heads.insert(
             id.to_string(),
             Head {
-                conv: conv.to_string(),
                 prompt: prompt.clone(),
                 size,
             },
@@ -118,7 +98,6 @@ impl Store {
         };
         let size = size as i64;
         let c = self.cache.entry(s.id.clone()).or_insert_with(|| Cached {
-            conv: s.conversation().to_string(),
             since: s.since,
             size: -1,
             ..Cached::default()
@@ -158,7 +137,6 @@ impl Store {
                 self.activities.insert(
                     s.id.clone(),
                     Activity {
-                        conv: s.conversation().to_string(),
                         offset: c.offset,
                         text: None,
                         turn: None,
@@ -209,7 +187,6 @@ impl Store {
                 self.activities.insert(
                     s.id.clone(),
                     Activity {
-                        conv: s.conversation().to_string(),
                         offset: size,
                         text: text.clone(),
                         turn: turn.clone(),
@@ -252,7 +229,6 @@ impl Store {
         self.activities.insert(
             s.id.clone(),
             Activity {
-                conv: s.conversation().to_string(),
                 offset,
                 text: text.clone(),
                 turn: turn.clone(),
@@ -303,6 +279,8 @@ impl Store {
             .and_then(|v| v.as_f64())
             .and_then(|ms| checked_from_unix_secs(ms / 1000.0));
         s.parked_job_id = text("parkedJobId");
+        s.entrypoint = text("entrypoint");
+        s.unwatched = o.get("unwatched").and_then(|v| v.as_bool()) == Some(true);
         // Skipped like a spare: `claude -p` / SDK runs (entrypoint `sdk-*`) are not sessions the user opened.
         let spare = o.get("spare").and_then(|v| v.as_bool()) == Some(true)
             || text("entrypoint").is_some_and(|e| e.starts_with("sdk-"));
