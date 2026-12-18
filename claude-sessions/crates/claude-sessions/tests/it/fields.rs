@@ -216,6 +216,19 @@ fn cancel_in_other_field_closes_that_field_only() {
 }
 
 #[test]
+fn prune_keeps_the_other_field_of_a_merged_row_whose_question_comes_from_its_job() {
+    let mut s = question("job");
+    let q = s.question.clone().unwrap();
+    s.id = "viewer".into();
+    let mut panel = PanelState::default();
+    panel.other_key = Some("viewer#0".into());
+    panel.prune_questions(&[(s.id.clone(), q.clone())]);
+    assert_eq!(panel.other_key.as_deref(), Some("viewer#0"));
+    panel.prune_questions(&[]);
+    assert!(panel.other_key.is_none());
+}
+
+#[test]
 fn opening_the_other_field_starts_answer_editing_and_keeps_keys_for_the_field() {
     use claude_sessions::hits::PanelChange;
     use claude_sessions_core::keyboard::{KeyCommand, KeyEvent, Mods, key_code};

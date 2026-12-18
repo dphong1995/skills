@@ -19,7 +19,7 @@ impl Store {
         let files: Vec<PathBuf> = std::fs::read_dir(&self.dir)
             .map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).collect())
             .unwrap_or_default();
-        let mut list: Vec<Session> = Vec::new();
+        let mut bases: Vec<Session> = Vec::new();
         let mut sizes: HashMap<String, u64> = HashMap::new();
         let mut seen_files: HashSet<PathBuf> = HashSet::new();
         for file in files
@@ -52,8 +52,65 @@ impl Store {
             if !self.running(base.pid) || spare {
                 continue;
             }
-            let mut s = base;
-            let url = self.transcript_url(&s.id, &s.cwd, s.since);
+            bases.push(base);
+        }
+        self.session_json.retain(|k, _| seen_files.contains(k));
+        // A viewer and the background job it parked are one conversation: one row under the viewer's id (cmux knows only that one).
+        let (jobs, mut rest): (Vec<Session>, Vec<Session>) = bases
+            .into_iter()
+            .partition(|s| s.kind.as_deref() == Some("bg") && s.job_id.is_some());
+        let mut orphans: Vec<Session> = Vec::new();
+        let mut job_pids: HashMap<String, i32> = HashMap::new();
+        for job in jobs {
+            job_pids.insert(job.id.clone(), job.pid);
+            let viewer = rest
+                .iter_mut()
+                .find(|v| v.kind.as_deref() != Some("bg") && v.parked_job_id == job.job_id);
+            if let Some(v) = viewer {
+                v.status = job.status.clone();
+                v.waiting_for = job.waiting_for.clone();
+                v.since = job.since;
+                v.conversation_id = Some(job.id.clone());
+                if job.name_source.as_deref() == Some("user") {
+                    v.name = job.name.clone();
+                    v.name_source = job.name_source.clone();
+                }
+            } else {
+                orphans.push(job);
+            }
+        }
+        let mut background: Vec<BackgroundRow> = Vec::new();
+        let mut conversations: HashSet<String> = HashSet::new();
+        for j in orphans {
+            // Every live job keeps its lookup memo, found or not.
+            conversations.insert(j.id.clone());
+            if self.transcript_url(&j.id, &j.cwd, j.since).is_some() {
+                background.push(BackgroundRow {
+                    folder: crate::closed_sessions::folder(&j.cwd),
+                    job_id: j.job_id.clone().unwrap_or_default(),
+                    id: j.id,
+                    name: j.name,
+                    cwd: j.cwd,
+                    status: j.status,
+                    since: j.since,
+                    started: j.started,
+                    pid: j.pid,
+                });
+            }
+        }
+        // Newest start first: `since` moves on every busy/idle flip and would swap rows under the cursor.
+        background.sort_by(|a, b| {
+            (std::cmp::Reverse(a.started), &a.job_id)
+                .cmp(&(std::cmp::Reverse(b.started), &b.job_id))
+        });
+        self.background = background;
+        self.job_pids = job_pids;
+        let mut list: Vec<Session> = Vec::new();
+        for mut s in rest {
+            let conv = s.conversation().to_string();
+            conversations.insert(conv.clone());
+            self.forget_moved(&s.id, &conv);
+            let url = self.transcript_url(&conv, &s.cwd, s.since);
             let size = url
                 .as_ref()
                 .and_then(|u| FileStamp::new(u))
@@ -62,17 +119,16 @@ impl Store {
                 sizes.insert(s.id.clone(), size);
             }
             let (reply, pending) = self.read_tail(&s, url.as_deref(), size);
-            s.first_prompt = self.read_head(&s.id, url.as_deref(), size);
+            s.first_prompt = self.read_head(&s.id, &conv, url.as_deref(), size);
             s.ai_title = self.cache.get(&s.id).and_then(|c| c.ai_title.clone());
             s.branch = self.branch_of(&s.cwd);
             s.last_reply = reply;
-            s.todo = self.read_todo(&s.id);
+            s.todo = self.read_todo(&conv);
             if s.is_permission_prompt() {
                 s.pending = pending;
             }
             list.push(s);
         }
-        self.session_json.retain(|k, _| seen_files.contains(k));
         // One conversation open in two processes (resumed in another pane): keep only the newest, so rows and caches keyed by id stay unique.
         let mut newest: HashMap<String, (Option<SystemTime>, i32)> = HashMap::new();
         for s in &list {
@@ -83,7 +139,7 @@ impl Store {
         list.retain(|s| newest.get(&s.id).map(|n| n.1) == Some(s.pid));
         // After the dedupe, so two processes sharing a sessionId cannot reset each other's cached activity.
         for s in &mut list {
-            let url = self.transcript_url(&s.id, &s.cwd, s.since);
+            let url = self.transcript_url(s.conversation(), &s.cwd, s.since);
             let size = sizes.get(&s.id).copied().unwrap_or(0);
             let a = self.read_activity(s, url.as_deref(), size);
             if let Some(MainTurn::Ended { background: n, at }) = a.turn {
@@ -101,7 +157,7 @@ impl Store {
             }
         }
 
-        if list.is_empty() && self.procs.closed.is_empty() {
+        if list.is_empty() && self.background.is_empty() && self.procs.closed.is_empty() {
             if self.empty_since.is_none() {
                 self.empty_since = Some(now);
             }
@@ -118,7 +174,10 @@ impl Store {
             );
             let items = feed.take_snapshot();
             for s in &mut list {
-                if let Some(q) = feed::match_session(&items, &s.id) {
+                // cmux records a parked job's items under the job's sessionId.
+                if let Some(q) = feed::match_session(&items, s.conversation())
+                    .or_else(|| feed::match_session(&items, &s.id))
+                {
                     self.last_question.insert(s.id.clone(), q.clone());
                     s.question = Some(q.clone());
                     s.question_live = true;
@@ -181,7 +240,7 @@ impl Store {
             .iter()
             .map(|s| ScanTarget {
                 session_id: s.id.clone(),
-                transcript: self.urls.get(&s.id).cloned(),
+                transcript: self.urls.get(s.conversation()).cloned(),
                 size: sizes.get(&s.id).copied(),
             })
             .collect();
@@ -391,7 +450,10 @@ impl Store {
                 self.departed.remove(&id);
             }
         }
-        now_closed.revive(&live);
+        // A merged row carries its job's conversation, which can be in the closed list under that id.
+        let mut revived = live.clone();
+        revived.extend(list.iter().map(|s| s.conversation().to_string()));
+        now_closed.revive(&revived);
         let keep: HashSet<String> = self
             .procs
             .closed
@@ -415,10 +477,11 @@ impl Store {
         self.failed.retain(|k, _| asking(k));
         self.cache.retain(|k, _| live.contains(k));
         self.button_cache.retain(|k, _| live.contains(k));
-        self.urls.retain(|k, _| live.contains(k));
-        self.url_tried.retain(|k, _| live.contains(k));
+        conversations.extend(live.iter().cloned());
+        self.urls.retain(|k, _| conversations.contains(k));
+        self.url_tried.retain(|k, _| conversations.contains(k));
         self.heads.retain(|k, _| live.contains(k));
-        self.todos.retain(|k, _| live.contains(k));
+        self.todos.retain(|k, _| conversations.contains(k));
         if let Branches::Git(g) = &mut self.branches {
             g.prune(&list.iter().map(|s| s.cwd.clone()).collect());
         }

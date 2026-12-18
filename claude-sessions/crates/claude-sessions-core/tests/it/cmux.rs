@@ -263,3 +263,43 @@ fn resume_stops_after_the_tab_opens() {
     assert_eq!(calls.lines().count(), 1);
     assert!(calls.starts_with("new-surface|"));
 }
+
+#[test]
+fn is_job_id_accepts_only_eight_lowercase_hex() {
+    assert!(is_job_id("b8aa8b4a"));
+    for bad in [
+        "",
+        "B8AA8B4A",
+        "b8aa8b4",
+        "b8aa8b4a0",
+        "b8aa8b4a\n",
+        "b8aa 8b4a",
+        "zzzzzzzz",
+    ] {
+        assert!(!is_job_id(bad), "{bad:?}");
+    }
+}
+
+#[test]
+fn attach_job_command_shapes() {
+    assert_eq!(
+        attach_job_command("b8aa8b4a").as_deref(),
+        Some("claude attach b8aa8b4a")
+    );
+    assert_eq!(
+        new_workspace_args("/w", "claude attach b8aa8b4a").join("|"),
+        "new-workspace|--cwd|/w|--command|claude attach b8aa8b4a|--focus|true"
+    );
+}
+
+#[test]
+fn job_actions_reject_bad_job_id() {
+    for bad in ["b8aa8b4a; rm", "B8AA8B4A", "", "b8aa8b4"] {
+        assert_eq!(attach_job_command(bad), None, "{bad}");
+        assert!(!attach_job(Path::new("/nonexistent/cmux"), "/w", bad));
+        assert!(!stop_job(Path::new("/usr/bin/true"), bad), "{bad}");
+    }
+    assert!(stop_job(Path::new("/usr/bin/true"), "b8aa8b4a"));
+    assert!(!stop_job(Path::new("/usr/bin/false"), "b8aa8b4a"));
+    assert!(!stop_job(Path::new("/nonexistent/claude"), "b8aa8b4a"));
+}

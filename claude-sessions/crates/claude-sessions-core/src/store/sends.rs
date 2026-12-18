@@ -79,6 +79,8 @@ impl Store {
             | Action::Connect(_)
             | Action::NudgeRabbit(..)
             | Action::Resume(_)
+            | Action::AttachJob(_)
+            | Action::StopJob(_)
             | Action::MarkSeen(_)
             | Action::ShowCommand { .. } => true,
             // Only a command the card shows whole can be approved from the widget; Deny needs only the open tool, as in Swift.

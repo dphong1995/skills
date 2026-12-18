@@ -6,6 +6,7 @@
 //! the hit of the card body that contains it.
 
 pub mod approval;
+pub mod background;
 pub mod card;
 pub mod chips;
 pub mod closed;
@@ -19,6 +20,8 @@ pub mod settings;
 
 /// The node that scrolls the cards when the content is taller than the capped panel.
 pub const SCROLL_KEY: &str = "scroll";
+/// How far a group's row separators stay from its edges.
+const GROUP_INSET: f64 = 12.0;
 
 /// The key of a Jira icon in `Scene::images`.
 pub fn icon_key(url: &url::Url) -> String {
@@ -216,6 +219,26 @@ impl Canvas {
             (false, false) => (0.0, h, 0.0),
         };
         self.rrect(Rect::new(0.0, y, w, height), radius, Some(fill), None);
+    }
+
+    /// The rounded box behind the rows of a group (`Chạy nền`, `Vừa đóng`) of total height `h`, under its title row.
+    pub fn group_box(&mut self, h: f64) {
+        self.rrect(
+            Rect::new(
+                0.0,
+                layout::CLOSED_ROW_H,
+                layout::CARD_W,
+                h - layout::CLOSED_ROW_H,
+            ),
+            theme::GROUP_RADIUS,
+            Some(theme::solid(ThemeColor::Group)),
+            None,
+        );
+    }
+
+    /// The separator above a group row at `y`, inset from both edges.
+    pub fn group_separator(&mut self, y: f64) {
+        self.hairline(GROUP_INSET, y, layout::CARD_W - GROUP_INSET);
     }
 
     /// A 0.5 pt separator line from `x`, `w` wide: a filled rect, because a stroke is always 1 pt.
@@ -630,6 +653,7 @@ fn expanded(ctx: &mut Ctx) -> Scene {
                 }
             }
             Item::Empty { y } => nodes.push(section::empty_node(ctx, *y)),
+            Item::Background { y, h } => nodes.push(background::node(ctx, *y, *h)),
             Item::Closed { y, h } => nodes.extend(closed::nodes(ctx, *y, *h)),
             Item::KeyHint { y } => nodes.push(closed::key_hint_node(ctx, *y)),
         }

@@ -304,12 +304,7 @@ pub fn node(ctx: &mut Ctx, y: f64, h: f64) -> Node {
         Target::ToggleClosed,
     );
     if panel.closed_open {
-        c.rrect(
-            Rect::new(0.0, CLOSED_ROW_H, CARD_W, h - CLOSED_ROW_H),
-            theme::GROUP_RADIUS,
-            Some(theme::solid(ThemeColor::Group)),
-            None,
-        );
+        c.group_box(h);
         for (i, (row, (y, _))) in snap
             .closed_rows
             .iter()
@@ -317,7 +312,7 @@ pub fn node(ctx: &mut Ctx, y: f64, h: f64) -> Node {
             .enumerate()
         {
             if i > 0 {
-                c.hairline(12.0, y, CARD_W - 12.0);
+                c.group_separator(y);
             }
             row_line(ctx, &mut c, row, y);
             if let (Some(p), true) = (&row.procs, panel.open_procs.contains(&row.id)) {

@@ -12,7 +12,7 @@ use claude_sessions_core::cmux::{self, Key};
 use claude_sessions_core::credentials::Service;
 use claude_sessions_core::panel_state::EditKind;
 use claude_sessions_core::pull_requests::Chime;
-use claude_sessions_core::store::{Effect, LinkKind, Store};
+use claude_sessions_core::store::{BackgroundRow, Effect, LinkKind, Store};
 use claude_sessions_macos::workspace;
 
 use crate::focus::Located;
@@ -45,6 +45,8 @@ pub enum Completion {
     Nudged(SendKey, bool),
     /// The kill of a process group finished: `true` when every target is gone.
     Killed(SendKey, bool),
+    /// `Mở lại` or `Tắt` of a background job finished.
+    JobDone(SendKey, bool),
     /// `Action::Connect`: the app opens the Settings window on a later run-loop turn.
     OpenSettings(Service),
     /// The token check and Keychain write of `connect` finished: `failure` is the notice to show, `None` when stored.
@@ -99,6 +101,10 @@ pub trait EffectRunner {
     fn resume(&mut self, closed: &ClosedSession, key: SendKey);
     /// Opens the token dialog of `service`.
     fn connect(&mut self, service: Service);
+    /// Opens a cmux workspace attached to the background job, then posts `Completion::JobDone`.
+    fn attach_job(&mut self, row: &BackgroundRow, key: SendKey);
+    /// Runs `claude stop` for the background job off the main thread, then posts `Completion::JobDone`.
+    fn stop_job(&mut self, row: &BackgroundRow, key: SendKey);
     /// Kills `targets` off the main thread, then posts `Completion::Killed(key, ok)`.
     fn kill_procs(&mut self, key: SendKey, targets: Vec<(i32, u64)>);
 }
@@ -224,6 +230,17 @@ pub fn run(
                 return None;
             };
             runner.resume(closed, key);
+        }
+        Action::AttachJob(row) | Action::StopJob(row) => {
+            let (Some(key), true) = (key, cmux::is_job_id(&row.job_id)) else {
+                finish_unclaimed(store, action, runner, now);
+                return None;
+            };
+            if matches!(action, Action::AttachJob(_)) {
+                runner.attach_job(row, key);
+            } else {
+                runner.stop_job(row, key);
+            }
         }
         Action::KillProcs { targets, .. } => {
             let (Some(key), true) = (key, store.still_valid(action)) else {
@@ -388,7 +405,9 @@ pub fn complete(c: Completion, store: &mut Store, runner: &mut dyn EffectRunner,
                 runner.beep();
             }
         }
-        Completion::Nudged(key, ok) | Completion::Killed(key, ok) => {
+        Completion::Nudged(key, ok)
+        | Completion::Killed(key, ok)
+        | Completion::JobDone(key, ok) => {
             store.finish_send(&key, ok, now);
             if !ok {
                 runner.beep();

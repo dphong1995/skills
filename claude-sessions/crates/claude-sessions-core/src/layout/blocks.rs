@@ -353,6 +353,28 @@ pub fn closed_height(rows: &[(bool, usize)], open: bool) -> f64 {
         .map_or(CLOSED_ROW_H, |(top, h)| top + h)
 }
 
+/// One row of `Chạy nền`: the name, and `folder · status` under it.
+pub const BACKGROUND_ITEM_H: f64 = 44.0;
+
+/// `(top, height)` of each of `n` `Chạy nền` rows, relative to the node: rows start under the title row.
+pub fn background_rows(n: usize) -> Vec<(f64, f64)> {
+    (0..n)
+        .map(|i| {
+            (
+                CLOSED_ROW_H + i as f64 * BACKGROUND_ITEM_H,
+                BACKGROUND_ITEM_H,
+            )
+        })
+        .collect()
+}
+
+/// The `Chạy nền N` group: its title row and one row per background job; always open, absent with no job.
+pub fn background_height(n_rows: usize) -> f64 {
+    background_rows(n_rows)
+        .last()
+        .map_or(0.0, |(top, h)| top + h)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Block {
     Head,
@@ -519,6 +541,11 @@ pub enum Item {
     Empty {
         y: f64,
     },
+    /// The `Chạy nền` group.
+    Background {
+        y: f64,
+        h: f64,
+    },
     Closed {
         y: f64,
         h: f64,
@@ -539,7 +566,7 @@ pub struct ExpandedLayout {
 }
 
 /// Every item of the expanded card with its position: header, per non-empty section its title and cards (touching),
-/// the empty note when there is no session, the `Vừa đóng` row.
+/// the empty note when there is no session, the `Chạy nền` group, the `Vừa đóng` row.
 pub fn expanded_layout(snap: &Snapshot, panel: &PanelState, m: &dyn TextMeasure) -> ExpandedLayout {
     let pitch = mono_line_pitch(m);
     let mut items = vec![Item::Header { y: PANEL_PAD }];
@@ -567,6 +594,11 @@ pub fn expanded_layout(snap: &Snapshot, panel: &PanelState, m: &dyn TextMeasure)
             items.push(Item::Card { id, y, layout });
             y += h + CARD_GAP;
         }
+    }
+    let background = background_height(snap.background.len());
+    if background > 0.0 {
+        items.push(Item::Background { y, h: background });
+        y += background;
     }
     let closed = closed_height(&closed_shape(snap, panel), panel.closed_open);
     if closed > 0.0 {

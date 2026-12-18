@@ -226,14 +226,12 @@ impl PanelState {
     }
 
     /// Drops the answers and the open `Khác…` field of questions that are gone.
-    pub fn prune_questions(&mut self, live: &[FeedQuestion]) {
-        let ids: HashSet<&str> = live.iter().map(|q| q.request_id.as_str()).collect();
+    /// `live` pairs each row id with the question it shows (a merged row's question comes from its job).
+    pub fn prune_questions(&mut self, live: &[(String, FeedQuestion)]) {
+        let ids: HashSet<&str> = live.iter().map(|(_, q)| q.request_id.as_str()).collect();
         self.answers.retain(|k, _| ids.contains(k.as_str()));
         self.others.retain(|k, _| ids.contains(k.as_str()));
-        let sessions: HashSet<&str> = live
-            .iter()
-            .filter_map(|q| q.session_id.as_deref())
-            .collect();
+        let sessions: HashSet<&str> = live.iter().map(|(id, _)| id.as_str()).collect();
         if let Some(key) = &self.other_key
             && !sessions.contains(key.split('#').next().unwrap_or(""))
         {

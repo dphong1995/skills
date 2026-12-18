@@ -11,7 +11,7 @@ use claude_sessions_core::credentials::Service;
 use claude_sessions_core::procs::{GroupKind, ProcGroup, ProcTable, SessionProcs};
 use claude_sessions_core::pull_requests::{Chime, PRRef};
 use claude_sessions_core::store::{
-    LinkKind, NewMark, Paths, SendState, Session, Store, StoreOptions,
+    BackgroundRow, LinkKind, NewMark, Paths, SendState, Session, Store, StoreOptions,
 };
 use claude_sessions_core::transcript::{Pending as ToolPending, PendingState};
 use claude_sessions_core::transcript_scanner::TranscriptScanner;
@@ -30,6 +30,8 @@ enum Fx {
     Jump(String),
     Keys(String, Vec<Key>),
     Resume(String),
+    Attach(String),
+    StopJob(String),
     Connect(Service),
     Kill(SendKey, Vec<(i32, u64)>),
 }
@@ -71,6 +73,12 @@ impl EffectRunner for Recorder {
     }
     fn resume(&mut self, closed: &ClosedSession, _key: SendKey) {
         self.fx.push(Fx::Resume(closed.id.clone()));
+    }
+    fn attach_job(&mut self, row: &BackgroundRow, _key: SendKey) {
+        self.fx.push(Fx::Attach(row.job_id.clone()));
+    }
+    fn stop_job(&mut self, row: &BackgroundRow, _key: SendKey) {
+        self.fx.push(Fx::StopJob(row.job_id.clone()));
     }
     fn connect(&mut self, service: Service) {
         self.fx.push(Fx::Connect(service));
@@ -593,5 +601,85 @@ fn procs_of(session: &str, key: &str, member: (i32, u64)) -> ProcTable {
     ProcTable {
         live: [(session.to_string(), procs)].into(),
         closed: vec![],
+    }
+}
+
+fn bg_row(job_id: &str) -> BackgroundRow {
+    BackgroundRow {
+        id: "sess-1".into(),
+        job_id: job_id.into(),
+        name: "job".into(),
+        cwd: "/work".into(),
+        folder: "work".into(),
+        status: "running".into(),
+        since: None,
+        started: None,
+        pid: 1,
+    }
+}
+
+#[test]
+fn job_actions_run_for_a_job_id_and_never_for_another_id() {
+    for (action, fx) in [
+        (
+            Action::AttachJob(bg_row("b8aa8b4a")),
+            Fx::Attach("b8aa8b4a".into()),
+        ),
+        (
+            Action::StopJob(bg_row("b8aa8b4a")),
+            Fx::StopJob("b8aa8b4a".into()),
+        ),
+    ] {
+        let mut store = store_with(vec![]);
+        let mut rec = Recorder::default();
+        run(&action, &mut store, &mut rec);
+        assert_eq!(rec.fx, vec![fx]);
+        assert_eq!(
+            store.send_state(&action.send_key().unwrap()),
+            Some(SendState::Sending)
+        );
+    }
+    for bad in [
+        Action::AttachJob(bg_row("b8aa8b4a; rm")),
+        Action::StopJob(bg_row("B8AA8B4A")),
+    ] {
+        let mut store = store_with(vec![]);
+        let mut rec = Recorder::default();
+        run(&bad, &mut store, &mut rec);
+        assert_eq!(rec.fx, vec![Fx::Beep]);
+        assert_eq!(
+            store.send_state(&bad.send_key().unwrap()),
+            Some(SendState::Failed)
+        );
+    }
+}
+
+#[test]
+fn job_done_finishes_the_send() {
+    for kind in [SendKind::Attach, SendKind::StopJob] {
+        let mut store = store_with(vec![]);
+        let k = key("sess-1", kind);
+        assert!(store.begin_send(k.clone(), t0()));
+        let mut rec = Recorder::default();
+        actions::complete(
+            Completion::JobDone(k.clone(), true),
+            &mut store,
+            &mut rec,
+            t0(),
+        );
+        assert!(rec.fx.is_empty());
+        assert_eq!(store.send_state(&k), Some(SendState::Sent));
+
+        let mut store = store_with(vec![]);
+        assert!(store.begin_send(k.clone(), t0()));
+        let mut rec = Recorder::default();
+        actions::complete(
+            Completion::JobDone(k.clone(), false),
+            &mut store,
+            &mut rec,
+            t0(),
+        );
+        assert_eq!(rec.fx, vec![Fx::Beep]);
+        assert_eq!(store.send_state(&k), Some(SendState::Failed));
     }
 }

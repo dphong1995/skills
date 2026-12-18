@@ -13,7 +13,9 @@ use claude_sessions_core::panel_state::{EditKind, Editing, PanelState};
 use claude_sessions_core::procs::{GroupKind, ProcGroup, SessionProcs};
 use claude_sessions_core::quota::Quota;
 use claude_sessions_core::scene::FontSpec;
-use claude_sessions_core::store::{ClosedRow, LinkItem, LinkKind, LinkSection, Session, Snapshot};
+use claude_sessions_core::store::{
+    BackgroundRow, ClosedRow, LinkItem, LinkKind, LinkSection, Session, Snapshot,
+};
 use claude_sessions_core::transcript::{Pending, PendingState};
 use std::time::SystemTime;
 
@@ -155,6 +157,54 @@ fn plain_row(id: &str) -> ClosedRow {
         session,
         procs: None,
     }
+}
+
+fn job(id: &str) -> BackgroundRow {
+    BackgroundRow {
+        id: id.into(),
+        job_id: "a1b2c3d4".into(),
+        name: "role_home".into(),
+        cwd: "/x".into(),
+        folder: "x".into(),
+        status: "idle".into(),
+        since: None,
+        started: None,
+        pid: 1,
+    }
+}
+
+#[test]
+fn the_background_group_sits_between_the_tab_sections_and_closed() {
+    let mut snap = snapshot(vec![idle("a")]);
+    snap.closed_rows = vec![plain_row("c")];
+    let none = expanded_layout(&snap, &panel(), &FakeMeasure);
+    assert!(
+        !none
+            .items
+            .iter()
+            .any(|i| matches!(i, Item::Background { .. }))
+    );
+    assert_eq!(layout::background_height(0), 0.0);
+
+    snap.background = vec![job("j1"), job("j2")];
+    let l = expanded_layout(&snap, &panel(), &FakeMeasure);
+    let pos = |f: fn(&Item) -> bool| l.items.iter().position(f).unwrap();
+    let (card, bg, closed) = (
+        pos(|i| matches!(i, Item::Card { .. })),
+        pos(|i| matches!(i, Item::Background { .. })),
+        pos(|i| matches!(i, Item::Closed { .. })),
+    );
+    assert!(card < bg && bg < closed);
+    let Item::Background { y, h } = l.items[bg] else {
+        unreachable!()
+    };
+    assert_eq!(h, CLOSED_ROW_H + 2.0 * layout::BACKGROUND_ITEM_H);
+    assert_eq!(h, layout::background_height(2));
+    let Item::Closed { y: closed_y, .. } = l.items[closed] else {
+        unreachable!()
+    };
+    assert_eq!(closed_y, y + h);
+    assert_eq!(l.content_h, none.content_h + h);
 }
 
 fn group(key: &str, kind: GroupKind) -> ProcGroup {

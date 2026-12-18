@@ -1507,6 +1507,7 @@ fn resumed_id_does_not_inherit_the_last_status() {
 }
 
 mod activity;
+mod background;
 mod chime;
 mod closed_feed;
 mod procs;

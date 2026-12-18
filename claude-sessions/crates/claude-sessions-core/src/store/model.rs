@@ -132,6 +132,16 @@ pub struct Session {
     pub question_live: bool,
     /// What the card shows for `question`, as of the last refresh or send note.
     pub block: Option<BlockState>,
+    /// `kind` of the session file (`interactive`, `bg`, ...); `None` for older Claude Code.
+    pub kind: Option<String>,
+    /// `jobId` of a `bg` session.
+    pub job_id: Option<String>,
+    /// When the process started (`startedAt` of the session file); fixed for the life of a background job.
+    pub started: Option<SystemTime>,
+    /// `parkedJobId` of a viewer whose conversation runs as a background job.
+    pub parked_job_id: Option<String>,
+    /// The job's sessionId on a row merged with its parked job; the conversation's transcript and tasks live under it.
+    pub conversation_id: Option<String>,
 }
 
 impl Session {
@@ -162,7 +172,17 @@ impl Session {
             question: None,
             question_live: false,
             block: None,
+            kind: None,
+            job_id: None,
+            started: None,
+            parked_job_id: None,
+            conversation_id: None,
         }
+    }
+
+    /// The id the transcript and task files are named by: the parked job's on a merged row, else `id`.
+    pub fn conversation(&self) -> &str {
+        self.conversation_id.as_deref().unwrap_or(&self.id)
     }
 
     /// `idle` while only background agents or a background shell command run, else the raw `status`.
@@ -246,7 +266,8 @@ impl Session {
 
     pub fn closed(&self, at: SystemTime) -> ClosedSession {
         ClosedSession {
-            id: self.id.clone(),
+            // A tab that parked a job resumes the job's conversation: the viewer's own id has only a stub.
+            id: self.conversation().to_string(),
             title: self.title().to_string(),
             cwd: self.cwd.clone(),
             branch: self.branch.clone(),
@@ -282,6 +303,8 @@ pub struct Snapshot {
     pub procs: HashMap<String, SessionProcs>,
     /// `Vừa đóng` rows: leftovers first, then synthesized rows, then the rest of `closed`.
     pub closed_rows: Vec<ClosedRow>,
+    /// Background jobs no cmux tab shows, newest first.
+    pub background: Vec<BackgroundRow>,
     pub quota: Option<Quota>,
     pub unseen: HashMap<String, NewMark>,
     pub sends: HashMap<SendKey, (SendState, SystemTime)>,
@@ -295,6 +318,22 @@ pub struct Snapshot {
     pub peeking: bool,
     pub muted: bool,
     pub bg_opacity: f64,
+}
+
+/// One row of `Chạy nền`: a background job whose viewer is gone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BackgroundRow {
+    /// The job's sessionId.
+    pub id: String,
+    pub job_id: String,
+    pub name: String,
+    pub cwd: String,
+    pub folder: String,
+    pub status: String,
+    pub since: Option<SystemTime>,
+    /// When the job started; rows sort by it, because `since` moves on every busy/idle flip.
+    pub started: Option<SystemTime>,
+    pub pid: i32,
 }
 
 /// One row of `Vừa đóng`: a closed session, or a session the widget never saw whose processes are still running.

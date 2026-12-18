@@ -23,7 +23,7 @@ pub fn title(section: Section) -> &'static str {
 }
 
 /// Where the label of a group starts, and the space between it and its count.
-const LABEL_X: f64 = 8.0;
+pub const LABEL_X: f64 = 8.0;
 const LABEL_GAP: f64 = 6.0;
 
 /// A group title from `x`: the label, then its count in the faint colour. It sits low in its row of height `row_h`, 4 pt above

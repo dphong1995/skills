@@ -77,6 +77,36 @@ fn open(cmux: &Path, args: &[&str]) -> bool {
     run_process(cmux, args, Duration::from_secs(5), true, None).is_some()
 }
 
+/// Whether `job_id` is a background job id (8 lowercase hex digits): the only text of a job that reaches a command.
+pub fn is_job_id(job_id: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new("^[0-9a-f]{8}$").expect("valid regex"));
+    re.is_match(job_id)
+}
+
+/// `claude attach <job_id>`; None for anything that is not a job id.
+pub fn attach_job_command(job_id: &str) -> Option<String> {
+    is_job_id(job_id).then(|| format!("claude attach {job_id}"))
+}
+
+/// Blocking. Opens a focused cmux workspace in `cwd` attached to the background job; false for a bad id or when cmux fails.
+pub fn attach_job(cmux: &Path, cwd: &str, job_id: &str) -> bool {
+    attach_job_command(job_id).is_some_and(|command| new_workspace(cmux, cwd, &command))
+}
+
+/// Blocking. Runs `claude stop <job_id>` (argv, no shell); false for a bad id, a missing binary, a non-zero exit or a timeout.
+pub fn stop_job(claude: &Path, job_id: &str) -> bool {
+    is_job_id(job_id)
+        && run_process(
+            claude,
+            &["stop", job_id],
+            Duration::from_secs(10),
+            true,
+            None,
+        )
+        .is_some()
+}
+
 /// Blocking. Opens a focused terminal tab in the current cmux workspace running `command`; false on any failure.
 pub fn new_surface(cmux: &Path, command: &str) -> bool {
     open(cmux, &new_surface_args(command))
@@ -172,6 +202,8 @@ pub fn keys_for(a: &Action) -> Vec<Key> {
         | Action::Connect(_)
         | Action::NudgeRabbit(..)
         | Action::Resume(_)
+        | Action::AttachJob(_)
+        | Action::StopJob(_)
         | Action::Answer { .. }
         | Action::MarkSeen(_)
         | Action::ShowCommand { .. }

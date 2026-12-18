@@ -9,6 +9,7 @@ use claude_sessions_core::closed_sessions::ClosedSession;
 use claude_sessions_core::cmux::{self, Key};
 use claude_sessions_core::credentials::Service;
 use claude_sessions_core::pull_requests::Chime;
+use claude_sessions_core::store::BackgroundRow;
 use claude_sessions_macos::defaults::beep;
 use claude_sessions_macos::procscan::{self, KillOutcome};
 use claude_sessions_macos::{apple_script, main_queue, sound, workspace};
@@ -96,6 +97,24 @@ impl EffectRunner for RealRunner {
         self.spawn(move |poster| {
             let ok = cli.is_some_and(|cli| cmux::resume(&cli, &closed));
             poster(Completion::Resumed(closed, key, ok));
+        });
+    }
+
+    fn attach_job(&mut self, row: &BackgroundRow, key: SendKey) {
+        let cli = workspace::cmux_cli_path();
+        let (cwd, job_id) = (row.cwd.clone(), row.job_id.clone());
+        self.spawn(move |poster| {
+            let ok = cli.is_some_and(|cli| cmux::attach_job(&cli, &cwd, &job_id));
+            poster(Completion::JobDone(key, ok));
+        });
+    }
+
+    fn stop_job(&mut self, row: &BackgroundRow, key: SendKey) {
+        let claude = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/claude"));
+        let job_id = row.job_id.clone();
+        self.spawn(move |poster| {
+            let ok = claude.is_some_and(|claude| cmux::stop_job(&claude, &job_id));
+            poster(Completion::JobDone(key, ok));
         });
     }
 

@@ -3,6 +3,7 @@
 use crate::closed_sessions::ClosedSession;
 use crate::credentials::Service;
 use crate::pull_requests::PRRef;
+use crate::store::BackgroundRow;
 use std::collections::HashMap;
 use url::Url;
 
@@ -20,6 +21,10 @@ pub enum SendKind {
     Jump,
     /// `Tắt` of a process group or a closed row (`detail` is the group key).
     Kill,
+    /// `Mở lại` of a `Chạy nền` row: attaches the job in a new cmux workspace.
+    Attach,
+    /// `Tắt` of a `Chạy nền` row: `claude stop`.
+    StopJob,
 }
 
 /// One send button of one session; `pr` tells the PR buttons of a session apart, `detail` the prompt of an approve/deny (its tool id).
@@ -85,6 +90,10 @@ pub enum Action {
     NudgeRabbit(String, PRRef),
     /// Opens a cmux workspace that resumes a closed session.
     Resume(ClosedSession),
+    /// `Mở lại` of a background job: opens a cmux workspace running `claude attach <job id>`.
+    AttachJob(BackgroundRow),
+    /// `Tắt` of a background job: `claude stop <job id>`.
+    StopJob(BackgroundRow),
     /// Opens the token dialog of a service; belongs to no session.
     Connect(Service),
     /// The mouse rested on a fresh row: clears its NEW mark (the hover dwell of the card).
@@ -128,6 +137,8 @@ impl Action {
             Action::Reply { session, .. } => Some(key(session, SendKind::Reply)),
             Action::Stop(session) => Some(key(session, SendKind::Stop)),
             Action::Resume(c) => Some(key(&c.id, SendKind::Resume)),
+            Action::AttachJob(r) => Some(key(&r.id, SendKind::Attach)),
+            Action::StopJob(r) => Some(key(&r.id, SendKind::StopJob)),
             Action::Answer { session, .. } => Some(key(session, SendKind::Answer)),
             Action::Jump(session) => Some(key(session, SendKind::Jump)),
             Action::KillProcs {
@@ -156,6 +167,7 @@ impl Action {
             | Action::ShowCommand { session, .. }
             | Action::KillProcs { session, .. } => session,
             Action::Resume(c) => &c.id,
+            Action::AttachJob(r) | Action::StopJob(r) => &r.id,
             Action::Connect(_) => "",
         }
     }

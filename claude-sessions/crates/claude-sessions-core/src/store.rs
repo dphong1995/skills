@@ -96,6 +96,8 @@ enum Branches {
 
 #[derive(Default)]
 struct Cached {
+    /// The conversation the entry was read from.
+    conv: String,
     since: Option<SystemTime>,
     size: i64,
     reply: Option<String>,
@@ -117,12 +119,14 @@ struct TodoCache {
 }
 
 struct Head {
+    conv: String,
     prompt: Option<String>,
     size: u64,
 }
 
 #[derive(Clone)]
 struct Activity {
+    conv: String,
     offset: u64,
     text: Option<String>,
     turn: Option<MainTurn>,
@@ -149,6 +153,8 @@ struct ButtonKey {
 
 pub struct Store {
     pub sessions: Vec<Session>,
+    /// Orphan background jobs, newest first.
+    pub background: Vec<BackgroundRow>,
     /// Session id -> cmux surface UUID, filled by the app. Pruned to live ids and dropped when the session's pid changes.
     pub surfaces: HashMap<String, String>,
     /// Session id -> why it has a NEW mark (key present = marked). In memory only.
@@ -209,6 +215,8 @@ pub struct Store {
     connections: HashMap<Service, ConnectionLine>,
     last_focused: Option<String>,
     pids: HashMap<String, i32>,
+    /// Live background jobs of the last refresh (job sessionId -> job pid): the ids their tool processes carry.
+    job_pids: HashMap<String, i32>,
     last_status: HashMap<String, String>,
     last_question: HashMap<String, FeedQuestion>,
     announced_question: HashMap<String, String>,
@@ -262,6 +270,7 @@ impl Store {
         };
         Store {
             sessions: Vec::new(),
+            background: Vec::new(),
             surfaces: HashMap::new(),
             unseen: HashMap::new(),
             surface_misses: HashSet::new(),
@@ -297,6 +306,7 @@ impl Store {
             connections: HashMap::new(),
             last_focused: None,
             pids: HashMap::new(),
+            job_pids: HashMap::new(),
             procs: ProcTable::default(),
             procs_at: UNIX_EPOCH,
             procs_seen: false,
@@ -456,9 +466,12 @@ impl Store {
         }
     }
 
-    /// Live session id -> claude pid, as of the last refresh.
+    /// Live session id -> claude pid, as of the last refresh, plus every live background job's sessionId -> its pid (its
+    /// tool processes are tagged with the job's id, merged into a viewer's row or not).
     pub fn live_pids(&self) -> HashMap<String, i32> {
-        self.pids.clone()
+        let mut pids = self.job_pids.clone();
+        pids.extend(self.pids.iter().map(|(k, v)| (k.clone(), *v)));
+        pids
     }
 
     /// Whether any of `targets` is still listed in the current table.
@@ -470,6 +483,19 @@ impl Store {
             .chain(&table.closed)
             .flat_map(|s| s.targets())
             .any(|t| targets.contains(&t))
+    }
+
+    /// The live processes by row id: a row merged with a job shows the processes tagged with the job's id.
+    fn row_procs(&self) -> HashMap<String, SessionProcs> {
+        let mut live = self.procs.live.clone();
+        for s in &self.sessions {
+            if let Some(conv) = &s.conversation_id
+                && let Some(p) = live.remove(conv)
+            {
+                live.insert(s.id.clone(), p);
+            }
+        }
+        live
     }
 
     fn closed_rows(&self) -> Vec<ClosedRow> {
@@ -496,8 +522,13 @@ impl Store {
             c.prune(self.now, &HashSet::new());
             c.items().to_vec()
         };
-        let (mut with, rest): (Vec<ClosedRow>, Vec<ClosedRow>) =
-            shown.iter().map(row).partition(|r| r.procs.is_some());
+        // A job that still runs is in `Chạy nền` already.
+        let running: HashSet<&str> = self.background.iter().map(|b| b.id.as_str()).collect();
+        let (mut with, rest): (Vec<ClosedRow>, Vec<ClosedRow>) = shown
+            .iter()
+            .filter(|c| !running.contains(c.id.as_str()))
+            .map(row)
+            .partition(|r| r.procs.is_some());
         with.sort_by_key(|r| std::cmp::Reverse(r.closed_at));
         let known: HashSet<&str> = self.closed.items().iter().map(|c| c.id.as_str()).collect();
         let mut synthesized: Vec<&SessionProcs> = self
@@ -546,8 +577,9 @@ impl Store {
         Snapshot {
             sessions: self.sessions.clone(),
             closed: self.closed.items().to_vec(),
-            procs: self.procs.live.clone(),
+            procs: self.row_procs(),
             closed_rows: self.closed_rows(),
+            background: self.background.clone(),
             quota: self.quota.clone(),
             unseen: self.unseen.clone(),
             sends: self.sends.clone(),

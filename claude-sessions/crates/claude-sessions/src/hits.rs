@@ -82,6 +82,10 @@ pub enum Target {
     ToggleClosed,
     /// Resume a closed session by id.
     Resume(String),
+    /// `Mở lại` of a `Chạy nền` row, by the row's session id.
+    AttachJob(String),
+    /// `Tắt` of a `Chạy nền` row, by the row's session id.
+    StopJob(String),
     /// A `· 2 lệnh nền ›` / `N đang chạy ›` line: opens or closes the process list of a live session or closed row.
     ToggleProcs(String),
     /// `Tắt` / `Tắt N` / `Tắt cả N` / `✕` / `Không tắt được`; `key` is a `ProcGroup::key`, `all:<session>` or `all`. The first
@@ -154,9 +158,12 @@ impl Target {
             | Target::AskClaude { session, .. }
             | Target::Nudge { session, .. } => Some(session),
             Target::Kill { session, .. } => Some(session.as_str()).filter(|s| !s.is_empty()),
-            Target::Resume(_) | Target::Connect(_) | Target::ToggleClosed | Target::Settings(_) => {
-                None
-            }
+            Target::Resume(_)
+            | Target::AttachJob(_)
+            | Target::StopJob(_)
+            | Target::Connect(_)
+            | Target::ToggleClosed
+            | Target::Settings(_) => None,
         }
     }
 
@@ -275,6 +282,15 @@ impl Target {
                 Some(r) if r.resumable() => Click::Action(Action::Resume(r.session.clone())),
                 _ => Click::Stale,
             },
+            Target::AttachJob(id) | Target::StopJob(id) => {
+                match env.snap.background.iter().find(|r| &r.id == id) {
+                    Some(r) if matches!(self, Target::AttachJob(_)) => {
+                        Click::Action(Action::AttachJob(r.clone()))
+                    }
+                    Some(r) => Click::Action(Action::StopJob(r.clone())),
+                    None => Click::Stale,
+                }
+            }
             Target::ToggleProcs(id) => Click::Panel(PanelChange::ToggleProcs(id.clone())),
             Target::Kill { session, key } => {
                 if !is_armed(&env.panel.kill_armed, key, env.now) {

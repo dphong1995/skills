@@ -12,7 +12,9 @@ use crate::pr_monitor::PRMonitor;
 use crate::procs::ProcTable;
 use crate::pull_requests::PRRef;
 use crate::quota::Quota;
-use crate::store::{ItemTone, LinkItem, LinkKind, LinkSection, NewMark, SendKey, SendKind};
+use crate::store::{
+    BackgroundRow, ItemTone, LinkItem, LinkKind, LinkSection, NewMark, SendKey, SendKind,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use url::Url;
@@ -1105,6 +1107,45 @@ pub fn state_54_closed_opening(dir: &Path, now: SystemTime) -> State {
     f.done()
 }
 
+/// Two tab sessions, two background jobs (one busy) and one closed session, so the order of the groups shows.
+fn background_store(dir: &Path, now: SystemTime) -> Fx {
+    let mut f = Fx::new(dir, now);
+    f.session("a", "busy", 42.0, FRONT_NAME, FRONTEND);
+    f.session("b", "idle", 300.0, BACK_NAME, BACKEND);
+    f.refresh(0.0);
+    let job = |id: &str, job_id: &str, name: &str, status: &str, secs: f64| BackgroundRow {
+        id: id.into(),
+        job_id: job_id.into(),
+        name: name.into(),
+        cwd: FRONTEND.into(),
+        folder: "talo6-dct-frontend".into(),
+        status: status.into(),
+        since: Some(f.at(secs)),
+        started: None,
+        pid: DEAD_PID,
+    };
+    f.store.background = vec![
+        job("j1", "a1b2c3d4", "role_home", "idle", -600.0),
+        job("j2", "0f9e8d7c", "role_report", "busy", -3600.0),
+    ];
+    closed_list(&mut f);
+    f.hover();
+    f
+}
+
+pub fn state_60_background_group(dir: &Path, now: SystemTime) -> State {
+    background_store(dir, now).done()
+}
+
+pub fn state_61_background_sending(dir: &Path, now: SystemTime) -> State {
+    let mut f = background_store(dir, now);
+    let t0 = f.at(0.0);
+    f.store.begin_send(SendKey::new("j1", SendKind::Attach), t0);
+    f.store
+        .finish_send(&SendKey::new("j2", SendKind::StopJob), false, t0);
+    f.done()
+}
+
 pub fn state_53_approval_sent_line(dir: &Path, now: SystemTime) -> State {
     let mut f = Fx::new(dir, now);
     f.session("a", "busy", 5.0, FRONT_NAME, FRONTEND);
@@ -1532,6 +1573,8 @@ pub const STATES: &[(&str, StateFn)] = &[
     ("52-send-failed", state_52_send_failed),
     ("53-approval-sent-line", state_53_approval_sent_line),
     ("54-closed-opening", state_54_closed_opening),
+    ("60-background-group", state_60_background_group),
+    ("61-background-sending", state_61_background_sending),
     ("reply-1-buttons", state_reply_1_buttons),
     ("reply-2-editor", state_reply_2_editor),
     ("40-card-states", state_40_card_states),

@@ -145,7 +145,7 @@ impl PanelHost {
             let live: Vec<_> = snap
                 .sessions
                 .iter()
-                .filter_map(|s| s.question.clone())
+                .filter_map(|s| s.question.clone().map(|q| (s.id.clone(), q)))
                 .collect();
             self.state.on_collapse();
             self.state.prune_questions(&live);

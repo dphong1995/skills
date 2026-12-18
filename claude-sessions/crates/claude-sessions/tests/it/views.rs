@@ -8,7 +8,7 @@ use claude_sessions_core::panel_state::PanelState;
 use claude_sessions_core::procs::{GroupKind, ProcGroup, SessionProcs};
 use claude_sessions_core::scene::{Align, DrawCmd, Material, Node, Scene, ThemeColor};
 use claude_sessions_core::store::{
-    Action, ClosedRow, SendKey, SendKind, SendState, Session, Snapshot,
+    Action, BackgroundRow, ClosedRow, SendKey, SendKind, SendState, Session, Snapshot,
 };
 use claude_sessions_core::transcript::{Pending, PendingState};
 use std::time::{Duration, SystemTime};
@@ -1779,6 +1779,120 @@ fn the_closed_list_opens_rows_that_resume_and_show_their_send_state() {
         targets(&busy, &n),
         [Target::ToggleClosed, Target::Resume("c2".into())],
         "a row being opened has no hit"
+    );
+}
+
+fn job(id: &str) -> BackgroundRow {
+    BackgroundRow {
+        id: id.into(),
+        job_id: "a1b2c3d4".into(),
+        name: "role_home".into(),
+        cwd: "/Users/x/talo6-dct-frontend".into(),
+        folder: "talo6-dct-frontend".into(),
+        status: "idle".into(),
+        since: None,
+        started: None,
+        pid: 1,
+    }
+}
+
+#[test]
+fn background_rows_say_the_status_in_words() {
+    let mut snap = snapshot(vec![finished("a")]);
+    snap.background = ["busy", "idle", "shell", "waiting"]
+        .iter()
+        .map(|st| {
+            let mut j = job(st);
+            j.status = (*st).into();
+            j
+        })
+        .collect();
+    let built = render(&snap, &open());
+    let node = built
+        .scene
+        .nodes
+        .iter()
+        .find(|n| n.key.0 == "background")
+        .unwrap()
+        .clone();
+    let t = texts(&node);
+    for word in ["đang chạy", "đang chờ", "chạy lệnh nền", "chờ duyệt"] {
+        let line = format!("talo6-dct-frontend · {word}");
+        assert!(t.contains(&line.as_str()), "{word}");
+    }
+}
+
+#[test]
+fn the_background_group_has_a_title_and_per_row_buttons_with_send_state() {
+    let mut snap = snapshot(vec![finished("a")]);
+    snap.background = vec![job("j1"), job("j2")];
+    let panel = open();
+    let built = render(&snap, &panel);
+    let node = built
+        .scene
+        .nodes
+        .iter()
+        .find(|n| n.key.0 == "background")
+        .unwrap()
+        .clone();
+    assert_eq!(node.frame.h, layout::background_height(2));
+    let t = texts(&node);
+    assert!(t.contains(&"Chạy nền") && t.contains(&"2"));
+    assert!(t.contains(&"role_home") && t.contains(&"talo6-dct-frontend · đang chờ"));
+    assert_eq!(
+        targets(&built, &node),
+        [
+            Target::StopJob("j1".into()),
+            Target::AttachJob("j1".into()),
+            Target::StopJob("j2".into()),
+            Target::AttachJob("j2".into()),
+        ]
+    );
+    assert_eq!(built.scene.size, expanded_size(&snap, &panel, &FakeMeasure));
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let click = |t: Target| {
+        t.click(&ClickEnv {
+            snap: &snap,
+            panel: &panel,
+            now,
+            text: "",
+            pr_prompt: "",
+        })
+    };
+    assert_eq!(
+        click(Target::AttachJob("j1".into())),
+        Click::Action(Action::AttachJob(job("j1")))
+    );
+    assert_eq!(
+        click(Target::StopJob("j1".into())),
+        Click::Action(Action::StopJob(job("j1")))
+    );
+    assert_eq!(click(Target::StopJob("gone".into())), Click::Stale);
+
+    snap.sends.insert(
+        SendKey::new("j1", SendKind::Attach),
+        (SendState::Sending, now),
+    );
+    snap.sends.insert(
+        SendKey::new("j2", SendKind::StopJob),
+        (SendState::Failed, now),
+    );
+    let busy = render(&snap, &panel);
+    let n = busy
+        .scene
+        .nodes
+        .iter()
+        .find(|n| n.key.0 == "background")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        targets(&busy, &n),
+        [
+            Target::StopJob("j1".into()),
+            Target::StopJob("j2".into()),
+            Target::AttachJob("j2".into())
+        ],
+        "a button being sent has no hit; a failed one can be retried"
     );
 }
 
