@@ -328,7 +328,7 @@ describe('interview page Markdown', () => {
     d.decided = [];
     d.questions = [
       { id: 'q01', n: 1, title: '**Ghi (`a/b.ts`)** then **x** and `y` and **a\nb** and 2 ** 3', reversible: true, why: WHY, reversibleWhy: '- a\n- b', options: opts },
-      { id: 'q02', n: 2, title: 'Second', why: '- first\n- second', options: opts },
+      { id: 'q02', n: 2, title: 'Second', why: '- first\n- second', options: opts, context: [{ t: 'note', text: 'Draft:\n\n```\nline one\nline two\n```' }] },
       { id: 'q03', n: 3, title: 'Third', why: '> quoted\n\n1. one\n2. two', options: opts },
     ];
   });
@@ -352,6 +352,15 @@ describe('interview page Markdown', () => {
     assert.deepEqual(r.codes, ['a/b.ts', 'y']);
     assert.ok(r.text.includes('2 ** 3'));
     assert.ok(!r.text.includes('**Ghi'));
+  });
+
+  it('a code span over several lines renders as code, not a crash', async () => {
+    await open(false);
+    const r = await mb.eval(`(() => ({ cards: document.querySelectorAll('main > article').length,
+      codes: [...document.querySelectorAll('#card-q02 code')].map((c) => c.textContent) }))()`);
+    assert.equal(r.cards, 3);
+    assert.ok(r.codes.some((c) => c.includes('line one\nline two')), JSON.stringify(r.codes));
+    assert.deepEqual(mb.unexpectedErrors(), []);
   });
 
   it('why box renders Markdown structure', async () => {

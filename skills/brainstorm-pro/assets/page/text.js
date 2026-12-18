@@ -5,8 +5,9 @@ import { openFile } from './viewer.js';
 
 // Inline `code` and **bold** (code may sit inside bold) only; everything else is plain text. A `path:N-M` the render script found on disk opens in the file viewer.
 export const codeSpan = (t) => {
+  // PATH has no s flag: a span with a newline (a ``` fence read as inline code) does not match, so it stays plain code.
   const m = PATH.exec(t);
-  const abs = D && D.paths && D.paths[m[1]];
+  const abs = m && D && D.paths && D.paths[m[1]];
   return abs
     ? el('a', { href: '#', class: CODE + ' link link-primary decoration-dotted underline-offset-2 hover:decoration-solid', title: 'Xem file',
       onclick: (e) => { e.preventDefault(); openFile(abs, extLang(abs), m[2] ? [+m[2], +(m[3] || m[2])] : null); } }, t)
