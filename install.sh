@@ -149,6 +149,7 @@ install_skills() {
   find "$DEST/skills" "$DEST/agents" -name '.DS_Store' -delete 2>/dev/null || true
   write_block web-pages
   write_block worktrees
+  install_hook guard-commit-tree.mjs
   merge_settings skills
 }
 

@@ -17,7 +17,7 @@ Lần `--update` đầu tiên sau khi nâng cấp từ bộ cài cũ chưa có f
 
 | Mục | Cài gì | Vào đâu | Mặc định |
 |---|---|---|---|
-| `skills` | 4 skill + 19 agent + khối quy tắc `web-pages` và `worktrees` + tool todo (`settings/skills.json`) | `~/.claude/skills/`, `~/.claude/agents/`, `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | tick |
+| `skills` | 4 skill + 19 agent + khối quy tắc `web-pages` và `worktrees` + tool todo + hook `guard-commit-tree` (`settings/skills.json`) | `~/.claude/skills/`, `~/.claude/agents/`, `~/.claude/hooks/`, `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | tick |
 | `subagent` | khối quy tắc `subagent-models` + hook `subagent-context-guard` (nên cài cùng `cook`) | `~/.claude/hooks/`, `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | không |
 | `vietnamese` | khối quy tắc `language` + hook `reply-language` + `language: "vietnamese"` | `~/.claude/hooks/`, `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | không |
 | `compact` | mod `main-context-compact` + `CLAUDE_CODE_PLUGIN_DIRS` | `~/.claude/mods/`, `~/.claude/settings.json` | không |
@@ -100,6 +100,7 @@ Mỗi mục có một mảnh `settings/<mục>.json` được trộn vào `~/.cl
 nguyên, file cũ được sao lưu trước. Chạy lại `install.sh` không tạo hook trùng.
 
 - Mục `vietnamese` (`settings/vietnamese.json`), `"language": "vietnamese"`: setting có sẵn của Claude Code, đưa ngôn ngữ trả lời vào system prompt.
+- Mục `skills` (`settings/skills.json`), hook `PreToolUse` (matcher `Bash`) chạy `hooks/guard-commit-tree.mjs` (copy vào `~/.claude/hooks/`): chặn lệnh `git commit-tree` gõ tay (chữ nằm trong dấu nháy hoặc heredoc, ví dụ message commit, không bị coi là lệnh), bắt dùng `skills/cook/scripts/squash.mjs`. Tắt bằng `/hooks` hoặc xoá nhóm hook đó trong `~/.claude/settings.json`, và phải xoá luôn khỏi `settings/skills.json` của repo (như các hook khác).
 - Mục `skills` (`settings/skills.json`), `env.CLAUDE_CODE_ENABLE_TODO_TOOLS: "1"`: bật các tool todo/task của Claude Code (`TaskCreate`, `TaskUpdate`,
   ...), mà các skill dùng để theo dõi từng mục checklist trong phiên.
 - Mục `vietnamese` (`settings/vietnamese.json`), hook `Stop` chạy `hooks/reply-language.mjs` (copy vào `~/.claude/hooks/`): khi câu trả lời cuối là
@@ -157,7 +158,7 @@ skills/
 │                     `tests/`, `DEVELOPING.md`
 ├── ck-plan/          Lập kế hoạch: research → phân tích codebase → plan.md + phase-XX-*.md (mẫu và luật viết trong `references/plan-writing.md`; Global Constraints, Review Focus, Interfaces; tự kiểm plan)
 │                     → tự động gọi cook
-├── cook/             Triển khai: mỗi phase một subagent, orchestrator commit sau mỗi phase → test → review theo kích thước diff (diff nhỏ 1 reviewer, diff lớn 2; thêm `security-reviewer` khi diff khớp mẫu nhạy cảm, thêm reviewer chỉ tìm bug khi diff > 400 dòng; thêm Runtime check do `verifier` chạy khi diff chạm đường dẫn trong mục `## Live check` của CLAUDE.md) → lỗi chặn được verifier xác minh trước khi sửa; lỗi có sẵn và plan bỏ sót vào mục Để bạn quyết → finalize: squash các commit của lần chạy thành một commit mỗi repo (bỏ qua nếu đã push), hỏi push
+├── cook/             Triển khai: mỗi phase một subagent, orchestrator commit sau mỗi phase → test → review theo kích thước diff (diff nhỏ 1 reviewer, diff lớn 2; thêm `security-reviewer` khi diff khớp mẫu nhạy cảm, thêm reviewer chỉ tìm bug khi diff > 400 dòng; thêm Runtime check do `verifier` chạy khi diff chạm đường dẫn trong mục `## Live check` của CLAUDE.md) → lỗi chặn được verifier xác minh trước khi sửa; lỗi có sẵn và plan bỏ sót vào mục Để bạn quyết → finalize: squash các commit của lần chạy thành một commit mỗi repo qua `scripts/squash.mjs`, có kiểm format message (bỏ qua nếu đã push), hỏi push
 └── routing-bug-fixes-to-cook/
                       Cổng sau khi debug xong root cause: fix ≥ 3 file production, > 50 dòng
                       production (đếm gộp các repo) hoặc có nhiều cách sửa → gọi cook (Step 1 rút
@@ -165,7 +166,7 @@ skills/
 
 agents/               19 subagent definition mà cook/ck-plan gọi tới; tất cả đều chặn tool `Artifact` (`disallowedTools`)
 
-hooks/                reply-language.mjs (Stop), subagent-context-guard.mjs (PostToolUse) và `tests/` của hook
+hooks/                reply-language.mjs (Stop), subagent-context-guard.mjs (PostToolUse), guard-commit-tree.mjs (PreToolUse) và `tests/` của hook
                       (xem mục Settings và hook bên trên)
 
 mods/                 main-context-compact: mod tự compact context của main thread (xem mục Settings và hook)

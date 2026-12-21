@@ -59,7 +59,7 @@ file itself. Cook-specific mapping and carve-outs: `references/workflow-steps.md
 </HARD-GATE>
 
 <HARD-GATE>
-The orchestrator NEVER edits source files itself during Step 3. Every phase MUST be dispatched to a sub-agent via the `Agent` tool (named `Task` in some harnesses). If you find yourself about to call Edit/Write for production code, STOP and dispatch a sub-agent instead. Committing a phase's files (`git add`/`git commit`) and the Step 6 squash (`commit-tree` + `update-ref`) are bookkeeping, not editing; the orchestrator never runs a git command that changes file content. One exception, in Step 6 only: the fetch + merge (and `git merge --abort` on a conflict) the user's push rules require before a push (`references/workflow-steps.md` § Step 6).
+The orchestrator NEVER edits source files itself during Step 3. Every phase MUST be dispatched to a sub-agent via the `Agent` tool (named `Task` in some harnesses). If you find yourself about to call Edit/Write for production code, STOP and dispatch a sub-agent instead. Committing a phase's files (`git add`/`git commit`) and the Step 6 squash (`scripts/squash.mjs`) are bookkeeping, not editing; the orchestrator never runs a git command that changes file content. One exception, in Step 6 only: the fetch + merge (and `git merge --abort` on a conflict) the user's push rules require before a push (`references/workflow-steps.md` § Step 6).
 </HARD-GATE>
 
 ## Anti-Rationalization
@@ -147,7 +147,7 @@ The review (Step 5) is **sized by the diff** (workflow-steps.md § Step 5: one r
   1. `executor` subagent → run full plan sync-back (all completed tasks/steps across all `phase-XX-*.md`, not only current phase), then update `plan.md` status/progress
   2. `writer` subagent → update `./docs` if changes warrant; the prompt carries the Report contract, then the `references/subagent-patterns.md` § Every prompt lines, and its files are committed
   3. `TaskUpdate` → mark all Claude Tasks complete after sync-back verification (or `TodoWrite` if Task tools unavailable)
-  4. Squash the run's commits into one per repo (`references/workflow-steps.md` § Step 6), then ask on the interview page (`../brainstorm-pro/references/html-interview.md`), not in chat, whether to push; the orchestrator pushes. Then the final report with `## Claude's calls` (`references/workflow-steps.md` § Final report)
+  4. Squash the run's commits into one per repo, only with `node ~/.claude/skills/cook/scripts/squash.mjs <repo> <start> <msg-file>` (raw `git commit-tree` is blocked by a hook). Re-read `references/workflow-steps.md` § Step 6 item 6 right before writing the message file, even after a compaction; the message always has the bullets. Then ask on the interview page (`../brainstorm-pro/references/html-interview.md`), not in chat, whether to push; the orchestrator pushes. Then the final report with `## Claude's calls` (`references/workflow-steps.md` § Final report)
 
 ## Required Subagents (MANDATORY)
 

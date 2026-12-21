@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const legacy = JSON.parse(readFileSync(join(root, 'tests/fixtures/settings-legacy.json'), 'utf8'));
+const skillsFragment = JSON.parse(readFileSync(join(root, 'settings/skills.json'), 'utf8'));
+const guard = skillsFragment.hooks.PreToolUse[0];
 const ITEMS = ['skills', 'subagent', 'vietnamese', 'compact', 'org-skills', 'cmux', 'hud', 'widget'];
 
 function run(args, { home } = {}) {
@@ -37,8 +39,13 @@ test('only skills', () => {
   assert.ok(!md.includes('skills-repo: language'));
   const s = settings(home);
   assert.equal(s.env.CLAUDE_CODE_ENABLE_TODO_TOOLS, '1');
-  assert.ok(!('language' in s) && !('skillOverrides' in s) && !('hooks' in s));
-  assert.ok(!existsSync(join(home, 'hooks')) && !existsSync(join(home, 'mods')));
+  assert.ok(!('language' in s) && !('skillOverrides' in s));
+  assert.deepEqual(Object.keys(s.hooks), ['PreToolUse']);
+  assert.equal(s.hooks.PreToolUse.length, 1);
+  assert.equal(s.hooks.PreToolUse[0].matcher, guard.matcher);
+  assert.equal(s.hooks.PreToolUse[0].hooks[0].command, guard.hooks[0].command);
+  assert.deepEqual(readdirSync(join(home, 'hooks')), ['guard-commit-tree.mjs']);
+  assert.ok(!existsSync(join(home, 'mods')));
 });
 
 test('only vietnamese', () => {
@@ -86,7 +93,7 @@ test('all', () => {
   assert.equal(code, 0);
   for (const n of ['cmux', 'hud']) assert.match(stdout, new RegExp(`would run: .*${n}`), n);
   assert.match(stdout, /widget skipped: no release pinned/);
-  assert.deepEqual(settings(home), legacy);
+  assert.deepEqual(settings(home), { ...legacy, hooks: { ...legacy.hooks, PreToolUse: [guard] } });
 });
 
 test('rerun does not duplicate', () => {

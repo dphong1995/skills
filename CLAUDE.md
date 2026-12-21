@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this repo is
 
 The source of truth for a personal Claude Code setup: four skills (`brainstorm-pro` → `ck-plan` → `cook`, plus
-`routing-bug-fixes-to-cook`), the 19 subagents they dispatch, two hooks, one mod, always-on CLAUDE.md rule blocks
+`routing-bug-fixes-to-cook`), the 19 subagents they dispatch, three hooks, one mod, always-on CLAUDE.md rule blocks
 and per-item settings fragments (`settings/<item>.json`). `README.md` (Vietnamese) documents every component and its behaviour; keep it in
 sync when behaviour changes. `cmux/`, `hud/` and `claude-sessions/` are separate tools with their own installers,
 installed through `install.sh` items (`cmux`, `hud`, `widget`); their own scripts still run alone. `hud/omc/` is
@@ -63,6 +63,9 @@ node --test 'tests/*.test.mjs'
 
 # hooks (from repo root)
 node --test 'hooks/tests/*.test.mjs'
+
+# cook scripts (from repo root)
+node --test 'skills/cook/tests/*.test.mjs'
 
 # mod
 claude plugin validate ~/.claude/mods/main-context-compact
