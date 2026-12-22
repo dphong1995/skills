@@ -382,6 +382,18 @@ impl Store {
         self.hidden_prs.get(session).map_or(0, HashSet::len)
     }
 
+    /// The finished PRs in the session's list, unseen ones included; empty for an unknown session.
+    pub fn finished_prs(&self, session: &str) -> Vec<PRRef> {
+        let Some(s) = self.sessions.iter().find(|s| s.id == session) else {
+            return Vec::new();
+        };
+        s.prs
+            .iter()
+            .filter(|p| !p.is_open())
+            .map(|p| p.ref_.clone())
+            .collect()
+    }
+
     /// True when the monitor tracks `pr` for `session`: it is in the PR list or on a tracked line of the menu.
     pub fn can_hide_pr(&self, session: &str, pr: &PRRef) -> bool {
         self.tracked_prs

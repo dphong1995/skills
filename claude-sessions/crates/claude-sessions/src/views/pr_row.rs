@@ -1,13 +1,15 @@
 //! The PRs of a session as one inset list: a rounded dark well of 42 pt items, one per PR. An item has the state badge, a
 //! title line (`#n` and the title), a meta line (`text::pr_parts`: checks, comments, CodeRabbit, last reviewer, staleness) and
-//! on open PRs the `Nhắc duyệt` / `Nhờ Claude` buttons at the right end. Positions follow `layout::prs_height`.
+//! on open PRs the `Nhắc duyệt` / `Nhờ Claude` buttons at the right end. Finished, seen PRs fold into one line after the
+//! others. Positions follow `layout::prs_height`.
 
 use super::{Canvas, Ctx, send_label};
 use crate::hits::Target;
 use crate::theme;
 use claude_sessions_core::code_rabbit::{Rabbit, pr_buttons};
 use claude_sessions_core::layout::{
-    BLOCK_GAP, CARD_INSET, PR_BUTTON_H, PR_ITEM_H, PR_LIST_RADIUS, TEXT_W,
+    BLOCK_GAP, CARD_INSET, PR_BUTTON_H, PR_DONE_H, PR_ITEM_H, PR_LIST_RADIUS, PrGroups, TEXT_W,
+    pr_groups,
 };
 use claude_sessions_core::pull_requests::PRStatus;
 use claude_sessions_core::scene::{Align, Rect, ThemeColor, Weight};
@@ -146,19 +148,68 @@ fn meta_parts(pr: &PRStatus, parts: &[PrPart]) -> Vec<Meta> {
 
 /// `block` is the rect placed for `Block::Prs`, relative to the card.
 pub fn draw(ctx: &Ctx, c: &mut Canvas, s: &Session, block: Rect) {
-    let n = s.prs.len();
-    let list = Rect::new(
-        CARD_INSET,
-        block.y + BLOCK_GAP,
-        TEXT_W,
-        n as f64 * PR_ITEM_H,
-    );
+    let PrGroups { rows, done } = pr_groups(s, ctx.view.snap);
+    let open = ctx.view.panel.open_prs.contains(&s.id);
+    let list = Rect::new(CARD_INSET, block.y + BLOCK_GAP, TEXT_W, block.h - BLOCK_GAP);
+    let at = |y, h| Rect::new(list.x, y, list.w, h);
     inset_list(c, list, |c| {
-        for (i, pr) in s.prs.iter().enumerate() {
-            let it = Rect::new(list.x, list.y + i as f64 * PR_ITEM_H, list.w, PR_ITEM_H);
-            item(ctx, c, s, pr, it, (i == 0, i + 1 == n));
+        let mut y = list.y;
+        for (i, pr) in rows.iter().enumerate() {
+            let last = done.is_empty() && i + 1 == rows.len();
+            item(ctx, c, s, pr, at(y, PR_ITEM_H), (i == 0, last));
+            y += PR_ITEM_H;
+        }
+        if done.is_empty() {
+            return;
+        }
+        fold_line(c, s, &done, open, at(y, PR_DONE_H), rows.is_empty());
+        y += PR_DONE_H;
+        if open {
+            for (i, pr) in done.iter().enumerate() {
+                item(
+                    ctx,
+                    c,
+                    s,
+                    pr,
+                    at(y, PR_ITEM_H),
+                    (false, i + 1 == done.len()),
+                );
+                y += PR_ITEM_H;
+            }
         }
     });
+}
+
+/// The line the finished, seen PRs fold into: a chevron under the badges and the counts; the whole line toggles.
+fn fold_line(c: &mut Canvas, s: &Session, done: &[&PRStatus], open: bool, line: Rect, first: bool) {
+    if !first {
+        c.hairline(line.x + TEXT_X, line.y, line.w - TEXT_X);
+    }
+    c.symbol(
+        if open {
+            "chevron.down"
+        } else {
+            "chevron.right"
+        },
+        Rect::new(line.x + 14.0, line.y + (line.h - 12.0) / 2.0, 12.0, 12.0),
+        theme::solid(ThemeColor::TextSecondary),
+        Weight::Bold,
+    );
+    let words = ["đã merge", "đã đóng"]
+        .into_iter()
+        .map(|word| (done.iter().filter(|p| p.state_word() == word).count(), word))
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, word)| format!("{n} {word}"))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    c.label(
+        Rect::new(line.x + TEXT_X, line.y, line.w - TEXT_X - BTN_EDGE, line.h),
+        &words,
+        theme::META_FONT,
+        theme::solid(ThemeColor::TextSecondary),
+        Align::Left,
+    );
+    c.hit(line, Target::TogglePrs(s.id.clone()));
 }
 
 /// The rounded well of `list` with `items` drawn in it. The inner edge goes on top of the items: the scene strokes 1 pt, so

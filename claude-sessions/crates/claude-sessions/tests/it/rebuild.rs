@@ -5,6 +5,7 @@ use claude_sessions::rebuild::{RebuildGate, next_rebuild};
 use claude_sessions::views::{View, build};
 use claude_sessions_core::feed::{FeedItem, FeedOption, FeedQuestion};
 use claude_sessions_core::panel_state::PanelState;
+use claude_sessions_core::pull_requests::{self, PRComment};
 use claude_sessions_core::scene::changed_nodes;
 use claude_sessions_core::store::Session;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -149,4 +150,26 @@ fn a_minute_boundary_changes_only_the_label_node() {
     let same = scene(t0() + Duration::from_secs(10));
     let none = changed_nodes(&before, &same);
     assert!(none.updated.is_empty() && none.added.is_empty() && none.removed.is_empty());
+}
+
+#[test]
+fn a_finished_pr_sets_no_deadline_from_its_last_comment() {
+    let deadline = |state: &str| {
+        let mut pr = pull_requests::status_from(&serde_json::json!({
+            "id": 1,
+            "state": state,
+            "links": {"html": {"href": "https://bitbucket.org/w/r/pull-requests/1"}},
+            "destination": {"repository": {"full_name": "w/r"}},
+        }))
+        .unwrap();
+        pr.last_other = Some(PRComment {
+            name: "Tin".into(),
+            at: t0() - Duration::from_secs(5 * 60 + 30),
+        });
+        let mut s = Session::new("a", "alpha", "/work/a", "idle");
+        s.prs = vec![pr];
+        next_rebuild(&snapshot(vec![s]), &PanelState::new(), true, t0())
+    };
+    assert_eq!(deadline("MERGED"), None);
+    assert_eq!(deadline("OPEN"), Some(t0() + Duration::from_secs(30)));
 }

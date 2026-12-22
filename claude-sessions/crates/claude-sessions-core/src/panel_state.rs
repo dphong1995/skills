@@ -50,6 +50,8 @@ pub struct PanelState {
     pub open_menus: HashSet<String>,
     /// Live session ids and closed row ids whose process list is expanded; cleared when the widget collapses.
     pub open_procs: HashSet<String>,
+    /// Session ids whose finished PRs are unfolded; cleared when the widget collapses.
+    pub open_prs: HashSet<String>,
     /// Kill key -> when its `Tắt` was first clicked; a second click within 3 s kills.
     pub kill_armed: HashMap<String, SystemTime>,
     /// The `Vừa đóng (N)` group is expanded; cleared when the widget collapses.
@@ -100,6 +102,7 @@ impl PanelState {
     pub fn on_collapse(&mut self) {
         self.open_menus.clear();
         self.open_procs.clear();
+        self.open_prs.clear();
         self.kill_armed.clear();
         self.closed_open = false;
     }

@@ -1179,3 +1179,94 @@ fn can_hide_only_tracked_prs() {
     assert_eq!(other.sessions[0].links.len(), 1);
     assert!(!other.can_hide_pr("a", &pr_ref(7571)));
 }
+
+/// Merges the PRs `merged`: the open list keeps only `still_open`.
+fn merge(api: &FakeBitbucket, still_open: &[i64], merged: &[i64]) {
+    set_open(api, still_open.iter().copied().map(plain_pr).collect());
+    for &id in merged {
+        let mut o = plain_pr(id);
+        o["state"] = json!("MERGED");
+        api.set(&format!("/talo6-dct-backend/pullrequests/{id}?"), o);
+    }
+}
+
+#[test]
+fn open_prs_come_before_finished_ones() {
+    let api = fake([1, 2, 3].map(plain_pr).to_vec());
+    let (mut store, _d, _p) = pr_store(&api, pr_reply(&[1, 2, 3]));
+    store.refresh(pr_t0());
+    merge(&api, &[2, 3], &[1]);
+    store.refresh(at(61));
+    let got: Vec<i64> = store.sessions[0].prs.iter().map(|p| p.ref_.id).collect();
+    assert_eq!(got, [2, 3, 1]);
+}
+
+#[test]
+fn cap_counts_open_prs_only() {
+    let merged: Vec<i64> = (101..=125).collect();
+    let open: Vec<i64> = (1..=22).collect();
+    let ids: Vec<i64> = merged.iter().chain(&open).copied().collect();
+    let api = fake(ids.iter().copied().map(plain_pr).collect());
+    let (mut store, _d, _p) = pr_store(&api, pr_reply(&ids));
+    store.refresh(pr_t0());
+    merge(&api, &open, &merged);
+    store.refresh(at(61));
+    let s = &store.sessions[0];
+    let got: Vec<i64> = s.prs.iter().map(|p| p.ref_.id).collect();
+    let want: Vec<i64> = open[..PR_LIST_MAX].iter().chain(&merged).copied().collect();
+    assert_eq!(got, want);
+    assert_eq!(
+        section(s, "PR"),
+        Some(vec![
+            "PR #21  t  ·  mở".to_string(),
+            "PR #22  t  ·  mở".to_string(),
+        ])
+    );
+}
+
+#[test]
+fn finished_prs_lists_only_finished_ones() {
+    let api = fake([1, 2, 3].map(plain_pr).to_vec());
+    let (mut store, _d, _p) = pr_store(&api, pr_reply(&[1, 2, 3]));
+    store.refresh(pr_t0());
+    assert!(store.finished_prs("a").is_empty());
+    merge(&api, &[1], &[2]);
+    let mut declined = plain_pr(3);
+    declined["state"] = json!("DECLINED");
+    api.set("/talo6-dct-backend/pullrequests/3?", declined);
+    store.refresh(at(61));
+    assert_eq!(store.finished_prs("a"), [pr_ref(2), pr_ref(3)]);
+    assert!(store.finished_prs("zzz").is_empty());
+}
+
+#[test]
+fn hiding_finished_in_one_session_keeps_the_other() {
+    let api = fake([1, 2].map(plain_pr).to_vec());
+    let (mut store, dir, projects) = pr_store(&api, pr_reply(&[1, 2]));
+    write_transcript(
+        projects.path(),
+        BACKEND,
+        "b",
+        &[pr_reply(&[1]), String::new()],
+    );
+    write_session(dir.path(), "b", me(), "idle", 0.0, "b", BACKEND);
+    store.refresh(pr_t0());
+    merge(&api, &[], &[1, 2]);
+    store.refresh(at(61));
+    let ids_of = |store: &Store, id: &str| -> Vec<i64> {
+        let s = store.sessions.iter().find(|s| s.id == id).unwrap();
+        s.prs.iter().map(|p| p.ref_.id).collect()
+    };
+    let finished = store.finished_prs("a");
+    assert_eq!(finished.len(), 2);
+    for pr in &finished {
+        store.hide_pr("a", pr);
+    }
+    store.refresh(at(62));
+    assert!(ids_of(&store, "a").is_empty());
+    assert_eq!(store.hidden_pr_count("a"), 2);
+    assert_eq!(ids_of(&store, "b"), [1]);
+    store.show_hidden_prs("a");
+    store.refresh(at(63));
+    assert_eq!(ids_of(&store, "a"), [1, 2]);
+}

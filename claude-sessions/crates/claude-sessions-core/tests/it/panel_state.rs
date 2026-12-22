@@ -187,8 +187,10 @@ fn collapse_clears_open_menus() {
     let mut panel = PanelState::new();
     panel.open_menus.insert("a".into());
     panel.closed_open = true;
+    panel.open_prs.insert("a".into());
     panel.on_collapse();
     assert!(panel.open_menus.is_empty());
+    assert!(panel.open_prs.is_empty());
     assert!(!panel.closed_open);
 }
 

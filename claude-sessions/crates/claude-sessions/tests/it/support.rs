@@ -9,7 +9,7 @@ use claude_sessions_core::store::{Paths, Session, Snapshot, Store, StoreOptions}
 use claude_sessions_core::transcript_scanner::TranscriptScanner;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 /// 7 pt per char, 16 pt per line.
@@ -61,8 +61,16 @@ pub fn snapshot(sessions: Vec<Session>) -> Snapshot {
 
 const PR_REPO: &str = "t6engineering/talo6-dct-backend";
 
-/// A Bitbucket that lists the given open PRs and answers nothing else.
-struct OpenPrs(Vec<i64>);
+/// A Bitbucket that lists the given open PRs and answers nothing else; a PR taken off the list reads as merged.
+pub struct OpenPrs(Mutex<Vec<i64>>);
+
+fn pr_body(id: i64, state: &str) -> Value {
+    json!({"id": id, "title": "t", "state": state, "comment_count": 0,
+        "source": {"branch": {"name": "b"}, "repository": {"full_name": PR_REPO},
+            "commit": {"hash": "abc"}},
+        "links": {"html": {"href": format!("https://bitbucket.org/{PR_REPO}/pull-requests/{id}")}},
+        "participants": []})
+}
 
 impl BitbucketApi for OpenPrs {
     fn get(&self, path: &str) -> Result<Vec<u8>, BitbucketError> {
@@ -71,18 +79,12 @@ impl BitbucketApi for OpenPrs {
         } else if path.contains("/statuses") || path.contains("/comments") {
             json!({"values": []})
         } else if path.contains("/workspaces/") {
-            let prs: Vec<Value> = self
-                .0
-                .iter()
-                .map(|id| {
-                    json!({"id": id, "title": "t", "state": "OPEN", "comment_count": 0,
-                        "source": {"branch": {"name": "b"}, "repository": {"full_name": PR_REPO},
-                            "commit": {"hash": "abc"}},
-                        "links": {"html": {"href": format!("https://bitbucket.org/{PR_REPO}/pull-requests/{id}")}},
-                        "participants": []})
-                })
-                .collect();
+            let open = self.0.lock().unwrap();
+            let prs: Vec<Value> = open.iter().map(|&id| pr_body(id, "OPEN")).collect();
             json!({"values": prs})
+        } else if let Some((_, rest)) = path.split_once("/pullrequests/") {
+            let id = rest.split('?').next().and_then(|id| id.parse().ok());
+            pr_body(id.ok_or(BitbucketError::Http(404))?, "MERGED")
         } else {
             return Err(BitbucketError::Http(404));
         };
@@ -94,8 +96,22 @@ impl BitbucketApi for OpenPrs {
     }
 }
 
+const PR_T0: u64 = 1_800_000_000;
+
+/// Merges the PRs `finished` of a `pr_store_with` store and refreshes it, `after` seconds after its first refresh.
+pub fn finish(store: &mut Store, api: &OpenPrs, finished: &[i64], after: u64) {
+    api.0.lock().unwrap().retain(|id| !finished.contains(id));
+    store.refresh(UNIX_EPOCH + Duration::from_secs(PR_T0 + after));
+}
+
 /// A store with one live session `a` whose transcript links the PRs `ids`, refreshed once against a fake Bitbucket.
 pub fn pr_store(ids: &[i64]) -> (Store, tempfile::TempDir) {
+    let (store, dir, _) = pr_store_with(ids);
+    (store, dir)
+}
+
+/// `pr_store` with its Bitbucket, for `finish`.
+pub fn pr_store_with(ids: &[i64]) -> (Store, tempfile::TempDir, Arc<OpenPrs>) {
     let dir = tempfile::Builder::new()
         .prefix("claude-sessions-menu-tests-")
         .tempdir()
@@ -111,7 +127,7 @@ pub fn pr_store(ids: &[i64]) -> (Store, tempfile::TempDir) {
     let line = json!({"type": "assistant", "isSidechain": false,
         "message": {"content": [{"type": "text", "text": links.join(" ")}]}});
     std::fs::write(project.join("a.jsonl"), format!("{line}\n")).unwrap();
-    let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+    let now = UNIX_EPOCH + Duration::from_secs(PR_T0);
     let updated = claude_sessions_core::time::unix_secs(std::time::SystemTime::now());
     std::fs::write(
         dir.path().join("a.json"),
@@ -120,12 +136,8 @@ pub fn pr_store(ids: &[i64]) -> (Store, tempfile::TempDir) {
         .to_string(),
     )
     .unwrap();
-    let monitor = PRMonitor::with_options(
-        Arc::new(OpenPrs(ids.to_vec())),
-        false,
-        Arc::new(|_| None),
-        45.0,
-    );
+    let api = Arc::new(OpenPrs(Mutex::new(ids.to_vec())));
+    let monitor = PRMonitor::with_options(api.clone(), false, Arc::new(|_| None), 45.0);
     let mut store = Store::new(
         Paths {
             sessions: dir.path().to_path_buf(),
@@ -140,5 +152,5 @@ pub fn pr_store(ids: &[i64]) -> (Store, tempfile::TempDir) {
         },
     );
     store.refresh(now);
-    (store, dir)
+    (store, dir, api)
 }

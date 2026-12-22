@@ -376,7 +376,12 @@ impl Store {
                         new_unseen.remove(&s.id);
                     }
                 }
-                s.prs = all.iter().take(PR_LIST_MAX).cloned().collect();
+                // Open PRs first (only they are capped), then the finished ones, each group in the monitor's order.
+                let open = all.iter().filter(|p| p.is_open()).take(PR_LIST_MAX);
+                s.prs = open
+                    .chain(all.iter().filter(|p| !p.is_open()))
+                    .cloned()
+                    .collect();
                 let shown: HashSet<&PRRef> = s.prs.iter().map(|p| &p.ref_).collect();
                 if !shown.is_empty() {
                     let refs = &entries[&s.id];

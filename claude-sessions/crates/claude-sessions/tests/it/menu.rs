@@ -41,6 +41,7 @@ fn menu_with_hide_and_show_hidden() {
         session: Some("s".into()),
         hide: Some(pr(7571)),
         hidden: 2,
+        ..Default::default()
     });
     assert_eq!(
         titles(&m.entries),
@@ -56,9 +57,9 @@ fn menu_with_hide_and_show_hidden() {
     assert_eq!(
         m.commands,
         [
-            Command::HidePr {
+            Command::HidePrs {
                 session: "s".into(),
-                pr: pr(7571)
+                prs: vec![pr(7571)]
             },
             Command::ShowHiddenPrs("s".into()),
             Command::Settings,
@@ -82,6 +83,7 @@ fn menu_with_only_show_hidden() {
         session: Some("s".into()),
         hide: None,
         hidden: 1,
+        ..Default::default()
     });
     assert_eq!(
         titles(&m.entries),
@@ -91,6 +93,7 @@ fn menu_with_only_show_hidden() {
         session: Some("s".into()),
         hide: None,
         hidden: 0,
+        ..Default::default()
     });
     assert_eq!(titles(&zero.entries), ["Cài đặt…", "-", "Thoát"]);
 }
@@ -196,4 +199,110 @@ fn context_without_target_is_empty() {
     assert_eq!(ctx.session, None);
     assert_eq!(ctx.hide, None);
     assert_eq!(ctx.hidden, 0);
+}
+
+#[test]
+fn menu_with_hide_finished() {
+    let m = menu::build(&MenuContext {
+        session: Some("s".into()),
+        hide: Some(pr(7571)),
+        finished: vec![pr(1), pr(2), pr(3)],
+        hidden: 2,
+    });
+    assert_eq!(
+        titles(&m.entries),
+        [
+            "Ẩn PR #7571 ở session này",
+            "Ẩn 3 PR đã xong ở session này",
+            "Hiện lại 2 PR đã ẩn",
+            "-",
+            "Cài đặt…",
+            "-",
+            "Thoát"
+        ]
+    );
+    assert_eq!(
+        m.commands,
+        [
+            Command::HidePrs {
+                session: "s".into(),
+                prs: vec![pr(7571)]
+            },
+            Command::HidePrs {
+                session: "s".into(),
+                prs: vec![pr(1), pr(2), pr(3)]
+            },
+            Command::ShowHiddenPrs("s".into()),
+            Command::Settings,
+            Command::Quit
+        ]
+    );
+    let ids: Vec<isize> = m
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            Entry::Item { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, [0, 1, 2, 3, 4]);
+}
+
+fn fold_line() -> Target {
+    Target::TogglePrs("a".into())
+}
+
+#[test]
+fn fold_line_offers_hide_finished_from_one() {
+    let (mut store, _dir, api) = crate::support::pr_store_with(&[1, 2]);
+    assert!(
+        MenuContext::new(Some(&fold_line()), &store)
+            .finished
+            .is_empty()
+    );
+    crate::support::finish(&mut store, &api, &[1], 61);
+    let ctx = MenuContext::new(Some(&fold_line()), &store);
+    assert_eq!(ctx.finished, [pr(1)]);
+    assert_eq!(ctx.hide, None);
+}
+
+#[test]
+fn finished_row_offers_hide_finished_from_two() {
+    let (mut store, _dir, api) = crate::support::pr_store_with(&[1, 2, 3]);
+    crate::support::finish(&mut store, &api, &[1], 61);
+    let one = MenuContext::new(Some(&link_to(1)), &store);
+    assert_eq!(one.hide, Some(pr(1)));
+    assert!(one.finished.is_empty());
+    crate::support::finish(&mut store, &api, &[2], 122);
+    let two = MenuContext::new(Some(&link_to(1)), &store);
+    assert_eq!(two.hide, Some(pr(1)));
+    assert_eq!(two.finished, [pr(1), pr(2)]);
+}
+
+#[test]
+fn open_row_and_card_do_not_offer_hide_finished() {
+    let (mut store, _dir, api) = crate::support::pr_store_with(&[1, 2, 3]);
+    crate::support::finish(&mut store, &api, &[1, 2], 61);
+    for target in [link_to(3), Target::Jump("a".into())] {
+        let ctx = MenuContext::new(Some(&target), &store);
+        assert!(ctx.finished.is_empty(), "{target:?}");
+    }
+}
+
+#[test]
+fn hide_finished_carries_the_prs_it_counted() {
+    let (mut store, _dir, api) = crate::support::pr_store_with(&[1, 2, 3]);
+    crate::support::finish(&mut store, &api, &[1, 2], 61);
+    let ctx = MenuContext::new(Some(&fold_line()), &store);
+    crate::support::finish(&mut store, &api, &[3], 122);
+    assert_eq!(store.finished_prs("a").len(), 3);
+    let m = menu::build(&ctx);
+    assert_eq!(titles(&m.entries)[0], "Ẩn 2 PR đã xong ở session này");
+    assert_eq!(
+        m.commands[0],
+        Command::HidePrs {
+            session: "a".into(),
+            prs: vec![pr(1), pr(2)]
+        }
+    );
 }

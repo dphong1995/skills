@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 use url::Url;
 
-/// How many PRs of a session the PR list shows; the menu lists the ones past it.
+/// How many open PRs of a session the PR list shows; the menu lists the ones past it. Finished PRs are never cut.
 pub const PR_LIST_MAX: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +210,7 @@ pub(super) fn menu(
         title: "PR".into(),
         items: prs
             .iter()
+            .filter(|p| p.is_open())
             .skip(PR_LIST_MAX)
             .map(pr_item)
             .chain(untracked)

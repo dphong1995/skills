@@ -673,6 +673,56 @@ fn pr_lines(dir: &Path, now: SystemTime, stale: bool) -> State {
     f.done()
 }
 
+/// One open PR, three merged and one declined, all seen, so the four fold into one line.
+fn pr_fold(dir: &Path, now: SystemTime, open: bool) -> State {
+    let ids = [7571, 7567, 7566, 7565, 7564];
+    let opened: Vec<Value> = ids
+        .iter()
+        .map(|&id| pr_json(id, 0, 0, None, "OPEN"))
+        .collect();
+    let api = fake_bitbucket(opened.clone());
+    let mut options = options();
+    options.prs = Some(pr_monitor(&api));
+    let mut f = Fx::with(dir, now, options);
+    let links = ids.map(pr_url).join(" ");
+    f.transcript(
+        BACKEND,
+        "b",
+        &[
+            assistant_line(&format!("Đã push, xem {links}")),
+            String::new(),
+        ],
+    );
+    f.session("b", "idle", 30.0, BACK_NAME, BACKEND);
+    f.hover();
+    f.refresh(0.0);
+    api.set(
+        "/2.0/workspaces/t6engineering/pullrequests/",
+        json!({"values": [opened[0]]}),
+    );
+    for id in &ids[1..] {
+        let state = if *id == 7564 { "DECLINED" } else { "MERGED" };
+        api.set(
+            &format!("/talo6-dct-backend/pullrequests/{id}?"),
+            pr_json(*id, 0, 0, None, state),
+        );
+    }
+    f.refresh(61.0);
+    f.store.mark_seen("b");
+    f.refresh(62.0);
+    if open {
+        f.panel.open_prs.insert("b".into());
+    }
+    f.done()
+}
+
+pub fn state_22_pr_fold(dir: &Path, now: SystemTime) -> State {
+    pr_fold(dir, now, false)
+}
+pub fn state_22_pr_fold_open(dir: &Path, now: SystemTime) -> State {
+    pr_fold(dir, now, true)
+}
+
 pub fn state_23_ticket_row_overflow(dir: &Path, now: SystemTime) -> State {
     let api = fake_bitbucket(vec![pr_json(7571, 1, 0, None, "OPEN")]);
     api.set(
@@ -1553,6 +1603,8 @@ pub const STATES: &[(&str, StateFn)] = &[
     ("13-deny-reason", state_13_deny_reason),
     ("22-pr-lines", state_22_pr_lines),
     ("22-pr-lines-stale", state_22_pr_lines_stale),
+    ("22-pr-fold", state_22_pr_fold),
+    ("22-pr-fold-open", state_22_pr_fold_open),
     ("23-ticket-row-overflow", state_23_ticket_row_overflow),
     ("31-pr-awaiting-approval", state_31_pr_awaiting_approval),
     ("51-pr-remaining", state_51_pr_remaining),

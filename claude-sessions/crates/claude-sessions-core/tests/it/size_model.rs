@@ -11,6 +11,7 @@ use claude_sessions_core::layout::{
 };
 use claude_sessions_core::panel_state::{EditKind, Editing, PanelState};
 use claude_sessions_core::procs::{GroupKind, ProcGroup, SessionProcs};
+use claude_sessions_core::pull_requests;
 use claude_sessions_core::quota::Quota;
 use claude_sessions_core::scene::FontSpec;
 use claude_sessions_core::store::{
@@ -405,9 +406,51 @@ fn the_pr_list_is_the_gap_and_one_fixed_item_per_pr() {
     assert_eq!(layout::PR_ITEM_H, 42.0);
     assert_eq!(layout::PR_LIST_RADIUS, 10.0);
     assert_eq!(layout::PR_BUTTON_H, 22.0);
-    assert_eq!(layout::prs_height(0), layout::BLOCK_GAP);
-    assert_eq!(layout::prs_height(1), layout::BLOCK_GAP + 42.0);
-    assert_eq!(layout::prs_height(3), layout::BLOCK_GAP + 3.0 * 42.0);
+    assert_eq!(layout::prs_height(0, 0, false), layout::BLOCK_GAP);
+    assert_eq!(layout::prs_height(1, 0, false), layout::BLOCK_GAP + 42.0);
+    assert_eq!(
+        layout::prs_height(3, 0, false),
+        layout::BLOCK_GAP + 3.0 * 42.0
+    );
+}
+
+#[test]
+fn prs_height_with_a_fold() {
+    assert_eq!(layout::PR_DONE_H, 28.0);
+    let gap = layout::BLOCK_GAP;
+    assert_eq!(layout::prs_height(1, 10, false), gap + 42.0 + 28.0);
+    assert_eq!(layout::prs_height(1, 10, true), gap + 42.0 + 28.0 + 420.0);
+    assert_eq!(layout::prs_height(0, 1, false), gap + 28.0);
+}
+
+#[test]
+fn pr_groups_split_on_state_and_mark() {
+    let pr = |id: i64, state: &str| {
+        pull_requests::status_from(&serde_json::json!({
+            "id": id,
+            "state": state,
+            "links": {"html": {"href": format!("https://bitbucket.org/w/r/pull-requests/{id}")}},
+            "destination": {"repository": {"full_name": "w/r"}},
+        }))
+        .unwrap()
+    };
+    let mut s = idle("a");
+    s.prs = vec![
+        pr(1, "OPEN"),
+        pr(2, "MERGED"),
+        pr(3, "MERGED"),
+        pr(4, "DECLINED"),
+    ];
+    let mut snap = snapshot(vec![s.clone()]);
+    snap.unseen
+        .entry("a".into())
+        .or_default()
+        .prs
+        .insert(s.prs[2].ref_.clone());
+    let g = layout::pr_groups(&s, &snap);
+    let ids = |prs: &[&pull_requests::PRStatus]| prs.iter().map(|p| p.ref_.id).collect::<Vec<_>>();
+    assert_eq!(ids(&g.rows), [1, 3]);
+    assert_eq!(ids(&g.done), [2, 4]);
 }
 
 #[test]

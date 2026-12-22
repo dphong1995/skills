@@ -877,6 +877,7 @@ fn pr_rows_show_counts_the_rabbit_chip_and_their_buttons() {
     let mut snap = snapshot(vec![pr_session()]);
     snap.pr_stale = true;
     snap.pr_stale_since = Some(now() - Duration::from_secs(7 * 60));
+    mark(&mut snap, &[7567]);
     let built = render(&snap, &open());
     let node = card(&built.scene, "done");
     let t = texts(node);
@@ -2000,7 +2001,11 @@ fn every_block_takes_the_height_the_size_model_gives_it() {
                         )
                         .h,
                 ),
-                Block::Prs => layout::prs_height(s.prs.len()),
+                Block::Prs => {
+                    let g = layout::pr_groups(s, &snap);
+                    let open = panel.open_prs.contains(&s.id);
+                    layout::prs_height(g.rows.len(), g.done.len(), open)
+                }
                 Block::Chips => layout::CHIPS_H,
                 Block::LinkList => link_list_height(s),
                 Block::Editor => editor_height(),
@@ -2180,7 +2185,8 @@ fn the_pr_number_opens_its_pull_request() {
         p.title = Some(format!("Title {i}"));
     }
     let prs = s.prs.clone();
-    let built = render(&snapshot(vec![s]), &open());
+    // The merged PR's item is in the fold.
+    let built = render(&snapshot(vec![s]), &unfolded());
     let node = card(&built.scene, "done");
     for (i, p) in prs.iter().enumerate() {
         let tip = node
@@ -3550,13 +3556,15 @@ fn prs_block_height_is_fixed_per_pr() {
         vec![bare, closed, with_buttons, merged],
     ] {
         let n = prs.len();
-        let snap = snapshot(vec![session_with(prs)]);
+        let mut snap = snapshot(vec![session_with(prs)]);
+        // Unseen, so each finished PR keeps its own item.
+        mark(&mut snap, &[2, 3]);
         let l = card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure);
         match l.find(Block::Prs) {
             None => assert_eq!(n, 0),
             Some(p) => {
                 assert_eq!(p.h, layout::BLOCK_GAP + n as f64 * 42.0, "{n} PRs");
-                assert_eq!(p.h, layout::prs_height(n));
+                assert_eq!(p.h, layout::prs_height(n, 0, false));
             }
         }
     }
@@ -3642,10 +3650,11 @@ fn open_pr_without_meta_centres_line_one() {
 
 #[test]
 fn merged_pr_item_has_state_word_and_no_button() {
-    let snap = snapshot(vec![session_with(vec![
+    let mut snap = snapshot(vec![session_with(vec![
         bare_pr(7567, "MERGED", Some("Old fix")),
         bare_pr(7568, "CLOSED", Some("Dropped")),
     ])]);
+    mark(&mut snap, &[7567, 7568]);
     let (list, built, _) = pr_list(&snap);
     let node = card(&built.scene, "done");
     let merged = item_rect(list, 0);
@@ -3722,11 +3731,12 @@ fn whole_pr_item_opens_the_pr_except_its_buttons() {
     let mut second = awaiting();
     second.ref_.id = 7581;
     second.url = url("https://bitbucket.org/w/r/pull-requests/7581");
-    let snap = snapshot(vec![session_with(vec![
+    let mut snap = snapshot(vec![session_with(vec![
         bare_pr(7567, "MERGED", Some("Old")),
         awaiting(),
         second,
     ])]);
+    mark(&mut snap, &[7567]);
     let (list, built, _) = pr_list(&snap);
     let node = card(&built.scene, "done");
     let want_url = |id: i64| url(&format!("https://bitbucket.org/w/r/pull-requests/{id}"));
@@ -3970,7 +3980,10 @@ fn pr_send_result_without_button_stays_in_the_item() {
     let (list, built, l) = pr_list(&snap);
     let node = card(&built.scene, "done");
     let it = item_rect(list, 0);
-    assert_eq!(l.find(Block::Prs).unwrap().h, layout::prs_height(1));
+    assert_eq!(
+        l.find(Block::Prs).unwrap().h,
+        layout::prs_height(1, 0, false)
+    );
     let sent = text_in(node, "Đã gửi ✓", it).expect("the result is drawn in the item");
     assert!(sent.x + sent.w <= list.x + list.w - BTN_EDGE + 0.001);
     assert_eq!(cy(sent), cy(&it));
@@ -4489,4 +4502,211 @@ fn open_live_list_is_not_placed_once_its_suffix_is_gone() {
         "{:?}",
         texts(&node)
     );
+}
+
+// ---- The fold line of finished PRs ----
+
+const DONE_H: f64 = layout::PR_DONE_H;
+
+/// Marks the PRs `ids` of session `done` unseen.
+fn mark(snap: &mut Snapshot, ids: &[i64]) {
+    let refs = &mut snap.unseen.entry("done".into()).or_default().prs;
+    refs.extend(ids.iter().map(|&id| PRRef {
+        workspace: "w".into(),
+        repo: "r".into(),
+        id,
+    }));
+}
+
+fn unfolded() -> PanelState {
+    let mut p = open();
+    p.open_prs.insert("done".into());
+    p
+}
+
+/// The only card of `snap`: the inset list of `h` pt the PR block holds, and the node.
+fn folded_list(snap: &Snapshot, panel: &PanelState) -> (Rect, Built) {
+    let (built, l) = only_card(snap, panel);
+    let block = l.find(Block::Prs).expect("the PR block is placed");
+    assert_eq!(card(&built.scene, "done").frame.h, l.height);
+    let list = Rect::new(
+        layout::CARD_INSET,
+        block.y + layout::BLOCK_GAP,
+        layout::TEXT_W,
+        block.h - layout::BLOCK_GAP,
+    );
+    (list, built)
+}
+
+fn toggle_hit(built: &Built) -> Rect {
+    let node = card(&built.scene, "done");
+    hit_rect(built, node, |t| *t == Target::TogglePrs("done".into()))
+}
+
+fn list_hairlines(node: &Node, list: Rect) -> Vec<Rect> {
+    node.cmds
+        .iter()
+        .filter_map(|c| match c {
+            DrawCmd::RoundedRect {
+                rect,
+                fill: Some(f),
+                ..
+            } if rect.h == 0.5 && f.token == ThemeColor::Separator && rect.y >= list.y => {
+                Some(*rect)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn finished_prs_fold_into_one_line() {
+    let mut prs = vec![bare_pr(1, "OPEN", None)];
+    prs.extend((10..17).map(|i| bare_pr(i, "MERGED", None)));
+    prs.extend((20..23).map(|i| bare_pr(i, "DECLINED", None)));
+    let snap = snapshot(vec![session_with(prs)]);
+    let (list, built) = folded_list(&snap, &open());
+    let node = card(&built.scene, "done");
+    assert_eq!(list.h, ITEM_H + DONE_H);
+    let t = texts(node);
+    assert!(t.contains(&"7 đã merge · 3 đã đóng"), "{t:?}");
+    assert!(t.contains(&"#1"));
+    assert!(
+        !t.iter().any(|t| t.starts_with("#1") && t.len() > 2),
+        "{t:?}"
+    );
+    assert!(!t.iter().any(|t| t.starts_with("#2")), "{t:?}");
+    assert!(symbols(node).contains(&"chevron.right"));
+    let line = Rect::new(list.x, list.y + ITEM_H, list.w, DONE_H);
+    assert_eq!(toggle_hit(&built), line);
+    let (text, color) = text_cmd(node, "7 đã merge · 3 đã đóng").unwrap();
+    assert_eq!(color.token, ThemeColor::TextSecondary);
+    assert_eq!(text.x, list.x + 38.0);
+    assert_eq!(cy(text), cy(&line));
+    assert_eq!(list_hairlines(node, list).len(), 1);
+}
+
+#[test]
+fn fold_line_leaves_out_a_zero_kind() {
+    for (prs, want) in [
+        (vec![bare_pr(1, "MERGED", None)], "1 đã merge"),
+        (
+            vec![bare_pr(1, "DECLINED", None), bare_pr(2, "SUPERSEDED", None)],
+            "2 đã đóng",
+        ),
+    ] {
+        let snap = snapshot(vec![session_with(prs)]);
+        let (list, built) = folded_list(&snap, &open());
+        let node = card(&built.scene, "done");
+        assert_eq!(list.h, DONE_H);
+        assert!(texts(node).contains(&want), "{:?}", texts(node));
+        assert!(!texts(node).iter().any(|t| t.starts_with('#')));
+        assert!(list_hairlines(node, list).is_empty());
+    }
+}
+
+#[test]
+fn open_fold_lists_the_finished_prs() {
+    let snap = snapshot(vec![session_with(vec![
+        bare_pr(1, "OPEN", None),
+        bare_pr(2, "MERGED", None),
+        bare_pr(3, "DECLINED", None),
+    ])]);
+    let (list, built) = folded_list(&snap, &unfolded());
+    let node = card(&built.scene, "done");
+    assert_eq!(list.h, ITEM_H * 3.0 + DONE_H);
+    assert!(symbols(node).contains(&"chevron.down"));
+    assert!(!symbols(node).contains(&"chevron.right"));
+    let line = toggle_hit(&built);
+    assert_eq!(line.y, list.y + ITEM_H);
+    for (i, id) in [2, 3].into_iter().enumerate() {
+        let it = Rect::new(list.x, line.y + DONE_H + i as f64 * ITEM_H, list.w, ITEM_H);
+        text_in(node, &format!("#{id}"), it).expect("below the line");
+        assert_eq!(
+            hit_under(&built, node, Point::new(it.x + 40.0, it.y + 4.0)),
+            Some(Target::Link {
+                session: "done".into(),
+                url: url(&format!("https://bitbucket.org/w/r/pull-requests/{id}")),
+            })
+        );
+    }
+}
+
+#[test]
+fn toggle_prs_opens_and_closes() {
+    let snap = snapshot(vec![]);
+    let mut panel = PanelState::new();
+    let toggle = Target::TogglePrs("a".into()).click(&ClickEnv {
+        snap: &snap,
+        panel: &panel,
+        now: now(),
+        text: "",
+        pr_prompt: "",
+    });
+    assert_eq!(toggle, Click::Panel(PanelChange::TogglePrs("a".into())));
+    PanelChange::TogglePrs("a".into()).apply(&mut panel, &snap, now());
+    assert!(panel.open_prs.contains("a"));
+    PanelChange::TogglePrs("a".into()).apply(&mut panel, &snap, now());
+    assert!(panel.open_prs.is_empty());
+}
+
+#[test]
+fn unseen_finished_pr_keeps_its_row() {
+    let mut snap = snapshot(vec![session_with(vec![
+        bare_pr(1, "MERGED", None),
+        bare_pr(2, "MERGED", None),
+    ])]);
+    mark(&mut snap, &[2]);
+    let (list, built) = folded_list(&snap, &open());
+    let node = card(&built.scene, "done");
+    let it = item_rect(list, 0);
+    text_in(node, "#2", it).expect("its own row");
+    assert!(node.cmds.iter().any(|c| matches!(c,
+        DrawCmd::RoundedRect { rect, fill: Some(f), .. }
+            if *rect == it && f.token == ThemeColor::Indigo)));
+    assert!(texts(node).contains(&"1 đã merge"));
+    assert_eq!(toggle_hit(&built).y, list.y + ITEM_H);
+}
+
+#[test]
+fn seen_finished_pr_joins_the_open_fold() {
+    let mut snap = snapshot(vec![session_with(vec![
+        bare_pr(1, "MERGED", None),
+        bare_pr(2, "MERGED", None),
+    ])]);
+    mark(&mut snap, &[2]);
+    let (list, built) = folded_list(&snap, &unfolded());
+    assert!(texts(card(&built.scene, "done")).contains(&"1 đã merge"));
+    assert_eq!(toggle_hit(&built).y, list.y + ITEM_H);
+
+    snap.unseen.clear();
+    let (list, built) = folded_list(&snap, &unfolded());
+    let node = card(&built.scene, "done");
+    assert!(texts(node).contains(&"2 đã merge"));
+    let line = toggle_hit(&built);
+    assert_eq!(line.y, list.y);
+    let below = Rect::new(list.x, line.y + DONE_H, list.w, ITEM_H * 2.0);
+    text_in(node, "#2", below).expect("below the line");
+}
+
+#[test]
+fn fresh_row_above_the_fold_line_is_not_rounded() {
+    let mut snap = snapshot(vec![session_with(vec![
+        bare_pr(1, "OPEN", None),
+        bare_pr(2, "MERGED", None),
+        bare_pr(3, "MERGED", None),
+    ])]);
+    mark(&mut snap, &[2]);
+    let (list, built) = folded_list(&snap, &open());
+    let node = card(&built.scene, "done");
+    let radius = node.cmds.iter().find_map(|c| match c {
+        DrawCmd::RoundedRect {
+            rect,
+            radius,
+            fill: Some(f),
+            ..
+        } if *rect == item_rect(list, 1) && f.token == ThemeColor::Indigo => Some(*radius),
+        _ => None,
+    });
+    assert_eq!(radius, Some(0.0));
 }

@@ -880,12 +880,14 @@ fn apply_command(weak: &WeakState, command: &Command, screen: Rect) {
     match command {
         Command::Settings => open_settings(weak, None, screen),
         Command::Hotkey(which, choice) => apply_hotkey(weak, *which, choice.clone()),
-        Command::HidePr { session, pr } => {
+        Command::HidePrs { session, prs } => {
             with_state(weak, |s| {
-                s.store.hide_pr(session, pr);
+                for pr in prs {
+                    s.store.hide_pr(session, pr);
+                }
                 let now = s.now();
                 s.refresh_and_chime(now);
-                s.render("hide pr");
+                s.render("hide prs");
             });
         }
         Command::ShowHiddenPrs(session) => {

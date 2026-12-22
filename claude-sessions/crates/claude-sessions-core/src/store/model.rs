@@ -122,6 +122,7 @@ pub struct Session {
     pub background_agents: Option<i64>,
     /// The status file was rewritten `busy` after the last main turn ended with no pending background count.
     pub busy_after_turn: bool,
+    /// Up to `PR_LIST_MAX` open PRs, then every finished one.
     pub prs: Vec<PRStatus>,
     /// Every ticket and PR of the session, grouped for the inline menu.
     pub menu: Vec<LinkSection>,

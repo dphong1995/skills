@@ -9,7 +9,7 @@ use claude_sessions_core::pull_requests::{self, PRRef};
 use claude_sessions_core::scene::HitId;
 use claude_sessions_core::store::{Action, Session, Snapshot};
 use claude_sessions_core::time::secs_since;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 use url::Url;
 
@@ -88,6 +88,8 @@ pub enum Target {
     StopJob(String),
     /// A `· 2 lệnh nền ›` / `N đang chạy ›` line: opens or closes the process list of a live session or closed row.
     ToggleProcs(String),
+    /// The fold line of a session's finished PRs: folds and unfolds them.
+    TogglePrs(String),
     /// `Tắt` / `Tắt N` / `Tắt cả N` / `✕` / `Không tắt được`; `key` is a `ProcGroup::key`, `all:<session>` or `all`. The first
     /// click arms it (shown as `Tắt?`), a click while armed kills.
     Kill {
@@ -106,6 +108,7 @@ pub enum PanelChange {
     ToggleClosed,
     ArmStop(String),
     ToggleProcs(String),
+    TogglePrs(String),
     ArmKill(String),
     Pick {
         session: String,
@@ -147,7 +150,8 @@ impl Target {
             | Target::Stop(s)
             | Target::Answer(s)
             | Target::Menu(s)
-            | Target::ToggleProcs(s) => Some(s),
+            | Target::ToggleProcs(s)
+            | Target::TogglePrs(s) => Some(s),
             Target::ShowCommand { session, .. }
             | Target::Approve { session, .. }
             | Target::Deny { session, .. }
@@ -292,6 +296,7 @@ impl Target {
                 }
             }
             Target::ToggleProcs(id) => Click::Panel(PanelChange::ToggleProcs(id.clone())),
+            Target::TogglePrs(id) => Click::Panel(PanelChange::TogglePrs(id.clone())),
             Target::Kill { session, key } => {
                 if !is_armed(&env.panel.kill_armed, key, env.now) {
                     return Click::Panel(PanelChange::ArmKill(key.clone()));
@@ -317,20 +322,13 @@ impl PanelChange {
         let question = |s: &str| -> Option<&Session> { snap.sessions.iter().find(|x| x.id == s) };
         match self {
             PanelChange::OpenEditor(e) => panel.editing = Some(e.clone()),
-            PanelChange::ToggleMenu(id) => {
-                if !panel.open_menus.remove(id) {
-                    panel.open_menus.insert(id.clone());
-                }
-            }
+            PanelChange::ToggleMenu(id) => toggle(&mut panel.open_menus, id),
             PanelChange::ToggleClosed => panel.closed_open = !panel.closed_open,
             PanelChange::ArmStop(id) => {
                 panel.stop_armed.insert(id.clone(), now);
             }
-            PanelChange::ToggleProcs(id) => {
-                if !panel.open_procs.remove(id) {
-                    panel.open_procs.insert(id.clone());
-                }
-            }
+            PanelChange::ToggleProcs(id) => toggle(&mut panel.open_procs, id),
+            PanelChange::TogglePrs(id) => toggle(&mut panel.open_prs, id),
             PanelChange::ArmKill(key) => {
                 panel.kill_armed.insert(key.clone(), now);
             }
@@ -355,6 +353,13 @@ impl PanelChange {
                 });
             }
         }
+    }
+}
+
+/// Adds `id` to the set of open things, or removes it when it is there.
+fn toggle(set: &mut HashSet<String>, id: &str) {
+    if !set.remove(id) {
+        set.insert(id.to_string());
     }
 }
 

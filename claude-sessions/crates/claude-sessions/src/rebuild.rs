@@ -34,7 +34,8 @@ pub fn next_rebuild(
         } else if let Some(since) = s.since {
             at(now + next_label_change(since, now));
         }
-        for pr in &s.prs {
+        // A finished PR never shows the time of its last comment.
+        for pr in s.prs.iter().filter(|p| p.is_open()) {
             if let Some(c) = &pr.last_other {
                 at(now + next_label_change(c.at, now));
             }

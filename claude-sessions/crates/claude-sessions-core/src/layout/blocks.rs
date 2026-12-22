@@ -9,6 +9,7 @@ use super::{
 use crate::feed::{self, BlockState, FeedQuestion};
 use crate::geometry::Size;
 use crate::panel_state::{EditKind, PanelState};
+use crate::pull_requests::PRStatus;
 use crate::scene::{FontSpec, Weight};
 use crate::store::{CommandFit, Section, Session, Snapshot, command_fit};
 use crate::text;
@@ -61,6 +62,8 @@ pub const NOTE_H: f64 = 24.0;
 pub const SENT_LINE_H: f64 = 24.0;
 /// One PR of the inset list: badge, title line, meta line, buttons.
 pub const PR_ITEM_H: f64 = 42.0;
+/// The line the finished, already seen PRs of a session fold into.
+pub const PR_DONE_H: f64 = 28.0;
 /// Corner radius of the inset list the PRs of a session sit in.
 pub const PR_LIST_RADIUS: f64 = 10.0;
 /// The `Nhờ Claude` / `Nhắc duyệt` buttons inside a PR item.
@@ -284,9 +287,32 @@ pub fn sent_line_height() -> f64 {
     SENT_LINE_H
 }
 
-/// The PR block: the gap above the inset list, then one fixed item per PR.
-pub fn prs_height(n: usize) -> f64 {
-    BLOCK_GAP + n as f64 * PR_ITEM_H
+/// The PRs of a session as the list shows them.
+pub struct PrGroups<'a> {
+    /// Open PRs and finished ones with an unseen mark, each with its own item.
+    pub rows: Vec<&'a PRStatus>,
+    /// Finished and seen PRs, folded into one line.
+    pub done: Vec<&'a PRStatus>,
+}
+
+pub fn pr_groups<'a>(s: &'a Session, snap: &Snapshot) -> PrGroups<'a> {
+    let mark = snap.unseen.get(&s.id);
+    let (rows, done) = s
+        .prs
+        .iter()
+        .partition(|p| p.is_open() || mark.is_some_and(|m| m.prs.contains(&p.ref_)));
+    PrGroups { rows, done }
+}
+
+/// The PR block: the gap above the inset list, one fixed item per row, then the fold line when `done` PRs fold into it,
+/// followed by their items when it is `open`.
+pub fn prs_height(rows: usize, done: usize, open: bool) -> f64 {
+    let fold = match done {
+        0 => 0.0,
+        n if open => PR_DONE_H + n as f64 * PR_ITEM_H,
+        _ => PR_DONE_H,
+    };
+    BLOCK_GAP + rows as f64 * PR_ITEM_H + fold
 }
 
 /// The inline ticket / PR list opened by the menu count.
@@ -502,7 +528,9 @@ fn card_layout_with(
         place(Block::Procs, procs_height(p.row_count()));
     }
     if !s.prs.is_empty() {
-        place(Block::Prs, prs_height(s.prs.len()));
+        let g = pr_groups(s, snap);
+        let open = panel.open_prs.contains(&s.id);
+        place(Block::Prs, prs_height(g.rows.len(), g.done.len(), open));
     }
     if !s.menu.is_empty() {
         place(Block::Chips, CHIPS_H);
