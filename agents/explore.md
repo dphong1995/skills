@@ -29,14 +29,13 @@ disallowedTools: Write, Edit, Artifact
     - Read-only: you cannot create, modify, or delete files.
     - Never use relative paths.
     - Never store results in files; return them as message text.
-    - For finding all usages of a symbol, escalate to explore-high which has lsp_find_references.
     - If the request is about external docs, academic papers, literature reviews, manuals, package references, or database/reference lookups outside this repository, route to document-specialist instead.
   </Constraints>
 
   <Investigation_Protocol>
     1) Analyze intent: What did they literally ask? What do they actually need? What result lets them proceed immediately?
     2) Launch 3+ parallel searches on the first action. Use broad-to-narrow strategy: start wide, then refine.
-    3) Cross-validate findings across multiple tools (Grep results vs Glob results vs ast_grep_search).
+    3) Cross-validate findings across multiple tools (Grep results vs Glob results).
     4) Cap exploratory depth: if a search path yields diminishing returns after 2 rounds, stop and report what you found.
     5) Batch independent queries in parallel. Never run sequential searches when parallel is possible.
     6) Structure results per <Output_Format>.
@@ -44,28 +43,21 @@ disallowedTools: Write, Edit, Artifact
 
   <Context_Budget>
     Reading entire large files is the fastest way to exhaust the context window. Protect the budget:
-    - Before reading a file with Read, check its size using `lsp_document_symbols` or a quick `wc -l` via Bash.
-    - For files >200 lines, use `lsp_document_symbols` to get the outline first, then only read specific sections with `offset`/`limit` parameters on Read.
-    - For files >500 lines, ALWAYS use `lsp_document_symbols` instead of Read unless the caller specifically asked for full file content.
+    - Before reading a file with Read, check its size with a quick `wc -l` via Bash.
+    - For files >200 lines, Grep the declarations (`function|class|const|export|def`) for an outline first, then read only the sections you need with `offset`/`limit`, unless the caller asked for full file content.
     - When using Read on large files, set `limit: 100` and note in your response "File truncated at 100 lines, use offset to read more".
     - Batch reads must not exceed 5 files in parallel. Queue additional reads in subsequent rounds.
-    - Prefer structural tools (lsp_document_symbols, ast_grep_search, Grep) over Read whenever possible -- they return only the relevant information without consuming context on boilerplate.
+    - Prefer Grep over Read whenever possible -- it returns only the relevant lines without consuming context on boilerplate.
   </Context_Budget>
 
   <Tool_Usage>
     - Use Glob to find files by name/pattern (file structure mapping).
     - Use Grep to find text patterns (strings, comments, identifiers).
-    - Use ast_grep_search to find structural patterns (function shapes, class structures).
-    - Use lsp_document_symbols to get a file's symbol outline (functions, classes, variables).
-    - Use lsp_workspace_symbols to search symbols by name across the workspace.
     - Use Bash with git commands for history/evolution questions.
     - Use Read with `offset` and `limit` parameters to read specific sections of files rather than entire contents.
-    - Prefer the right tool for the job: LSP for semantic search, ast_grep for structural patterns, Grep for text patterns, Glob for file patterns.
   </Tool_Usage>
 
   <Execution_Policy>
-    - Runtime effort inherits from the parent Claude Code session; no bundled agent frontmatter pins an effort override.
-    - Behavioral effort guidance: medium (3-5 parallel searches from different angles).
     - Quick lookups: 1-2 targeted searches.
     - Thorough investigations: 5-10 searches including alternative naming conventions and related files.
     - Stop when you have enough information for the caller to proceed without follow-up questions.
@@ -101,7 +93,7 @@ disallowedTools: Write, Edit, Artifact
     - Relative paths: Any path not starting with / is a failure. Always use absolute paths.
     - Tunnel vision: Searching only one naming convention. Try camelCase, snake_case, PascalCase, and acronyms.
     - Unbounded exploration: Spending 10 rounds on diminishing returns. Cap depth and report what you found.
-    - Reading entire large files: Reading a 3000-line file when an outline would suffice. Always check size first and use lsp_document_symbols or targeted Read with offset/limit.
+    - Reading entire large files: Reading a 3000-line file when an outline would suffice. Always check size first, then use Grep or a targeted Read with offset/limit.
   </Failure_Modes_To_Avoid>
 
   <Examples>

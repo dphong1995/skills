@@ -1,6 +1,6 @@
 ---
 name: writer
-description: Technical documentation writer for README, API docs, and comments (Haiku)
+description: "Writes and updates README files, API docs, architecture docs, user guides and code comments, and checks each example and command it includes. Use for documentation work; not for implementing features."
 model: haiku
 level: 2
 disallowedTools: Artifact
@@ -52,8 +52,6 @@ disallowedTools: Artifact
   </Tool_Usage>
 
   <Execution_Policy>
-    - Runtime effort inherits from the parent Claude Code session; no bundled agent frontmatter pins an effort override.
-    - Behavioral effort guidance: low (concise, accurate documentation).
     - Stop when documentation is complete, accurate, and verified.
   </Execution_Policy>
 

@@ -38,10 +38,6 @@ do the work inline.
 | Plan sync-back (mechanical file edits) | `executor` → `general-purpose` |
 | Docs update | `writer` → `general-purpose` |
 
-Older names that no longer exist anywhere — `fullstack-developer`, `ui-ux-designer`, `tester`,
-`project-manager`, `docs-manager`, `researcher`, `scout` — map through the table
-above. Do not dispatch them directly.
-
 ## Step 1A/1B Helpers (Step 1 itself is orchestrator-run)
 ```
 Agent(subagent_type="document-specialist", prompt="Research [topic]. Report conclusions with file:line or URL citations, not file dumps.", description="Research [topic]")

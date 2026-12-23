@@ -142,7 +142,7 @@ The scope-fixing question (Q0) and the Phase 3 approach pick are asked the same 
 - Each question targets the **biggest current gap** in your understanding
 - After each answer, decide: do I need to re-explore the code? If yes, mini-explore (1-3 actions) BEFORE the next question
 - A UI question that meets `~/.claude/skills/brainstorm-pro/references/prototype.md` § When to use gets a live prototype built per that file, set as the question's `prototype`; otherwise a static layout keeps `mockup`
-- Brutal honesty injection: at least once during the loop, challenge the user's framing or preferred direction with a "what if X were not true?" question
+- When the scout or an answer gives a reason to doubt the user's framing or preferred direction, challenge it on the next page with that evidence
 
 **Question targeting (biggest gap first):**
 | Gap | Sample Question |
@@ -373,7 +373,7 @@ Why bad: scout would reveal `TypeORM` instantly. Wastes a round.
 - [ ] Every interview question (Q0, Q&A, approach pick) went on the interview page as a full card (why, context with evidence, options with example/pros/cons, recommendation; the playback card excepted: its own field set); each answer taken from the page's reply (or the user's pasted one) before the next question
 - [ ] Each UI-feel question used a prototype; the winner is saved in `<plan-dir>/prototypes/`
 - [ ] Mid-stream re-explore happened at least once if answer reshaped scope
-- [ ] At least one brutal honesty pushback on premise/assumption
+- [ ] Every doubt the scout or an answer raised about the premise was put to the user
 - [ ] 2-3 approaches presented with trade-offs + recommendation
 - [ ] Document written to the path the caller gave
 - [ ] Document self-review completed (4 checks)

@@ -1,6 +1,6 @@
 ---
 name: cook
-description: "ALWAYS activate this skill before implementing EVERY feature or plan, and for every bug fix that routing-bug-fixes-to-cook hands here."
+description: "Implements a feature, a plan or a bug fix end to end: design Q&A, plan files, implementation by phase, tests, review, commit. Use before implementing any feature or plan, and for every bug fix that routing-bug-fixes-to-cook hands here."
 argument-hint: "[task|plan-path]"
 metadata:
   author: claudekit
@@ -82,8 +82,7 @@ The orchestrator NEVER edits source files itself during Step 3. Every phase MUST
 | "I'll write the plan free-form — cook is the only reader" | Wrong. Step 5 Section A and every ck-plan subcommand (`red-team`, `validate`, `archive`) read these files. Frontmatter + Phases table + per-phase sections are mandatory. |
 | "`ck plan check` will tick the phases for me" | There is no `ck` CLI. Status updates are plain Edit calls on the Status cell and the phase-file checkboxes. |
 | "Writing the plan counts as 'the orchestrator never edits files'" | That gate covers PRODUCTION code in Step 3. Plan files under `plans/` are the orchestrator's own output. |
-| "I'll update the task list at the end" | No. Update `in_progress`/`complete` around EVERY phase, in the same turn. Batching = stale board. |
-| "The phase is obviously done, no need to mark it" | Un-marked = not done. Update the task status before moving on. |
+| "I'll update the task list at the end" | No. Update `in_progress`/`completed` around EVERY phase, in the same turn. Batching = stale board. |
 | "A cleanup finding looks serious, so block Step 6 on it" | Only Section A ❌, Section B Critical/High and Runtime AC ❌ / BROKEN gate, once CONFIRMED. If a cleanup lens found a real defect, re-file it under Section B — don't smuggle a gate in through the cleanup bucket. |
 | "Tests were green before the cleanup, so they're green after" | Cleanup edits change working code. Re-run tests AND the project verification gate, every fix batch. |
 | "Re-run the reviewers each cycle" | No. The cleanup lenses run once, on cycle 0. Only the gating reviewer re-dispatches, scoped to the fix. |
@@ -122,7 +121,7 @@ flowchart TD
 Steps 1–2 are orchestrator-run (design + plan; except 1A's `explore` scout and the 1E builder check agent). Steps 3–6 are sub-agent-run (execution).
 ```
 
-Step 1 is interactive (Q&A rounds, the design review page). **From Step 2 onward the workflow runs straight through without stopping for approval** (exceptions: SKILL.md § Gates). **Claude Tasks (ALWAYS create AND update):** A task list MUST always be created — use `TaskCreate` to seed tasks up front — AND MUST be kept in lock-step throughout: `TaskUpdate` → `in_progress` before each phase dispatch, `TaskUpdate` → `complete` once its report passes the check and its commit lands, or nothing is left to commit (`references/workflow-steps.md` § Report check, status and commit; one phase at a time, same turn — never batched to the end). **Fallback:** `TaskCreate`/`TaskUpdate`/`TaskGet`/`TaskList` are CLI-only — unavailable in the VSCode extension. If they error, still create AND update the list via `TodoWrite`. Never skip creating or updating the task list.
+Step 1 is interactive (Q&A rounds, the design review page). **From Step 2 onward the workflow runs straight through without stopping for approval** (exceptions: SKILL.md § Gates). **Claude Tasks:** seed a task list with `TaskCreate` up front and keep it in step with the run: `TaskUpdate` → `in_progress` before each phase dispatch, `TaskUpdate` → `completed` once its report passes the check and its commit lands, or nothing is left to commit (`references/workflow-steps.md` § Report check, status and commit; one phase at a time, same turn — never batched to the end). **Fallback:** `TaskCreate`/`TaskUpdate`/`TaskGet`/`TaskList` are CLI-only — unavailable in the VSCode extension. If they error, keep the same list in `TodoWrite`.
 
 ## Step Output Format
 

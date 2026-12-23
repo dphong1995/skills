@@ -14,8 +14,6 @@
 
 Single workflow. Step 1 (Design) is run by the orchestrator; every implementation phase is dispatched to a sub-agent — the orchestrator never edits production code in-line during Step 3.
 
-**ALWAYS create a task list.** A task list MUST always be created for every run — no exceptions. Use `TaskCreate` up front and keep it updated via `TaskUpdate` throughout.
-
 **Task Tool Fallback:** `TaskCreate`/`TaskUpdate`/`TaskGet`/`TaskList` are CLI-only — unavailable in VSCode extension. If they error, still create the task list via `TodoWrite`. The task list is never skipped; only the tool used to hold it changes.
 
 ## Step 0: Setup
@@ -23,7 +21,7 @@ Single workflow. Step 1 (Design) is run by the orchestrator; every implementatio
 1. Parse input.
 2. If input is a path to `plan.md` or `phase-*.md`, set active plan and skip Steps 1–2.
 3. Otherwise continue from Step 1 (Design) — see `design-phase.md`.
-4. **ALWAYS** use `TaskCreate` to seed workflow step tasks (with dependencies if complex). This is mandatory — a task list must exist before proceeding. Fall back to `TodoWrite` only if Task tools error.
+4. Use `TaskCreate` to seed workflow step tasks (with dependencies if complex). Fall back to `TodoWrite` only if Task tools error.
 
 **Output:** `✓ Step 0: Setup complete - [plan-loaded | full-workflow]`
 
@@ -36,7 +34,7 @@ design stage only. Summary:
 |---|---|---|
 | 1A Deep Scout | CLAUDE.md + rules, related dirs/features, cross-repo, docs, user memory. Produce reuse opportunities / conflict risks / open questions. | Orchestrator synthesizes; code reading runs in `explore` (Sonnet; fallback `general-purpose`, Sonnet) per `design-flow.md` Phase 1 (conclusions with citations, not file dumps) |
 | 1B Best-Practice Research | Conditional — only if no in-repo precedent AND well-trodden externally AND a real design fork. Orienting pass by default. | Orchestrator; `document-specialist` / context7 / WebSearch optional |
-| 1C Q&A Loop | ONE round at a time (one question, or up to 4 independent ones) on a local HTML question page (`../brainstorm-pro/references/html-interview.md`): full card, multi-choice + recommendation, answers sent back from the page (or pasted), mini re-explore between rounds, ≥1 brutal-honesty pushback, a playback card (Vietnamese: "Thẻ phát lại", no recommendation) before the approaches. **Cap 8 rounds.** | Orchestrator only |
+| 1C Q&A Loop | ONE round at a time (one question, or up to 4 independent ones) on a local HTML question page (`../brainstorm-pro/references/html-interview.md`): full card, multi-choice + recommendation, answers sent back from the page (or pasted), mini re-explore between rounds, a pushback when the evidence calls for one, a playback card (Vietnamese: "Thẻ phát lại", no recommendation) before the approaches. **Cap 8 rounds.** | Orchestrator only |
 | 1D Approaches | 2-3 approaches with pros/cons/effort, recommendation first — the last question on the interview page. | Orchestrator only |
 | 1E Design review | The design written to `<plan-dir>/design.md` (brainstorm-pro's spec structure), self-reviewed + builder check, shown on a review page (`--serve`) — **notes per section, then Approve (Duyệt)**. | Orchestrator; builder check agent (`../brainstorm-pro/references/builder-check.md`) |
 
@@ -135,10 +133,10 @@ Before dispatching phase 1, for every repo the plan touches, record and write do
 - **Sequential when dependent.** Wait for prerequisite phase to return before dispatching the next.
 - **File ownership boundaries** MUST be in the prompt to prevent concurrent collisions.
 - **Frontend phases** → `designer` subagent. **Backend / general phases** → `executor`. Verify both names against the session's agent registry first (see `subagent-patterns.md` § Agent Name Mapping).
-- **MANDATORY `TaskUpdate` `complete` once a phase is done.** As soon as a phase's report passes § Report check, status and commit and its commit lands (or nothing is left to commit, § Report check, status and commit), `TaskUpdate` that task to `complete` — in the SAME turn, before dispatching or reporting anything else. Do NOT batch these updates to the end of the workflow.
+- **MANDATORY `TaskUpdate` `completed` once a phase is done.** As soon as a phase's report passes § Report check, status and commit and its commit lands (or nothing is left to commit, § Report check, status and commit), `TaskUpdate` that task to `completed` — in the SAME turn, before dispatching or reporting anything else. Do NOT batch these updates to the end of the workflow.
 
 <HARD-GATE>
-The task list MUST be kept in lock-step with reality after EVERY phase: `in_progress` before dispatch, `complete` once its report passed the check and its commit landed (or nothing was left to commit, § Report check, status and commit). A phase awaiting an answer, a re-dispatch or a split stays `in_progress` (once split, the original task is deleted, the **Status handling** list in § Report check, status and commit) and does not block dispatching phases that do not depend on it. If you are about to move to Step 4 and any phase's task is not `complete`, STOP and settle it first. A phase is not "done" until its task status reflects it.
+The task list MUST be kept in lock-step with reality after EVERY phase: `in_progress` before dispatch, `completed` once its report passed the check and its commit landed (or nothing was left to commit, § Report check, status and commit). A phase awaiting an answer, a re-dispatch or a split stays `in_progress` (once split, the original task is deleted, the **Status handling** list in § Report check, status and commit) and does not block dispatching phases that do not depend on it. If you are about to move to Step 4 and any phase's task is not `completed`, STOP and settle it first. A phase is not "done" until its task status reflects it.
 </HARD-GATE>
 
 **Forbidden:** orchestrator using Edit/Write on production files during Step 3. If a sub-agent fails or returns incomplete work, dispatch another sub-agent (`debugger` / `executor`) — do not patch in-line. Commits, the Step 6 squash (`scripts/squash.mjs`: it moves the branch ref and leaves every file as it is) and the Step 6 push are bookkeeping, not edits. The orchestrator never runs a git command that changes file content (`revert`, `checkout`, `reset`, `stash`); the one exception is in Step 6: the fetch + merge (and `git merge --abort` on a conflict) the user's push rules require before a push.
@@ -208,7 +206,7 @@ git -C <repo> commit -m "<subject>" -- <file> …
 - Where the user's rules require a commit identity for a repo, add `-c user.name=… -c user.email=…` accordingly.
 - On an `index.lock` error, wait a few seconds and retry. Never delete the lock file.
 - Afterwards the phase's files are gone from `git status --porcelain --untracked-files=all`.
-- A check that leaves nothing to commit (a phase that edits only pre-run files or files outside git, a check-only phase): the phase is `complete` once the check passes; record the reason in `## Claude's calls`.
+- A check that leaves nothing to commit (a phase that edits only pre-run files or files outside git, a check-only phase): the phase is `completed` once the check passes; record the reason in `## Claude's calls`.
 - A phase that touches several repos gets one commit per repo.
 - Subjects: `<ticket> - Phase N: <phase title>` (`Phase N: <phase title>` without a ticket; the ticket comes from the plan frontmatter or the branch name; follow the user's commit-message rules), `<ticket> - Fix test failures`, `<ticket> - Fix review findings (cycle N)`, `<ticket> - Revert <finding summary>`, `<ticket> - Apply review cleanup` (a cleanup-only batch), `<ticket> - Update docs`. The Step 4 fix batch, the Step 5 fix batch, the revert agent's change and the Step 6 docs are committed the same way.
 - Cook's commits need no per-commit confirmation; only the push is asked (§ Step 6).
@@ -829,10 +827,5 @@ If a plan path is provided at Step 0, skip Steps 1–2 and start at Step 3.
   - Step 4: `test-engineer` (and `debugger` if failures)
   - Step 5: `code-reviewer` sized by the diff (§ Step 5) — small: one reviewer returning Section A, Section B and a Cleanup section; large: two in ONE message — agent 1 returns the dual-section gating report (Section A plan-compliance, non-overridable once CONFIRMED + Section B bugs by severity); agent 2 runs Reuse (first) + Simplification + Efficiency + Altitude and collapses findings that are one change. Cleanup lenses never gate. A `security-reviewer` (Dispatch 4) runs when the Security trigger matched, and a third, bug-only `code-reviewer` (Dispatch 5) when the diff is over 400 lines; both gate on Finding-check-CONFIRMED Critical/High. Re-verify after any fix batch. A `verifier` (opus) runs the Runtime check when a Live check path changed and the Finding check when there are blocking findings.
   - Step 6: `executor` (sync-back), `writer` (docs); the orchestrator commits and pushes
-- **ALWAYS** create a task list — use `TaskCreate` one task per phase file (§ Step 3 Task hydration), with priority order and dependencies (or `TodoWrite` if Task tools unavailable). This is never skipped.
-- **ALWAYS** keep the task list updated in lock-step, not just at the end:
-  - `TaskUpdate` → `in_progress` immediately BEFORE dispatching each phase's sub-agent.
-  - `TaskUpdate` → `complete` once its report passes the check and its commit lands, or nothing is left to commit (§ Report check, status and commit) — in the same turn, one phase at a time. Never batch status updates to the end of the run.
-  - (Fall back to `TodoWrite` for these updates only if Task tools error — but the update still happens.)
 - All step outputs follow format: `✓ Step [N]: [status] - [metrics]`
-- **VALIDATION:** The workflow is INCOMPLETE if (a) `Agent` tool calls = 0 for Step 3, Step 4, OR Step 5, OR (b) any phase finished without a matching `TaskUpdate` → `complete`, OR (c) the task list still shows `pending`/`in_progress` items for work that is actually done.
+- **VALIDATION:** The workflow is INCOMPLETE if (a) `Agent` tool calls = 0 for Step 3, Step 4, OR Step 5, OR (b) any phase finished without a matching `TaskUpdate` → `completed`, OR (c) the task list still shows `pending`/`in_progress` items for work that is actually done.

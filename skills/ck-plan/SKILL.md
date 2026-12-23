@@ -55,7 +55,6 @@ Load: `references/workflow-modes.md` for auto-detection logic, per-mode workflow
 ## Core Responsibilities & Rules
 
 Always honoring **YAGNI**, **KISS**, and **DRY** principles.
-**Be honest, be brutal, straight to the point, and be concise.**
 
 ### 0. Scope Challenge
 Load: `references/scope-challenge.md`
@@ -196,9 +195,7 @@ Plan files are the persistent layer and this skill's only output. Do not call `T
 `TaskUpdate` here — write `plan.md` + `phase-XX-*.md`, then hand off. `cook` seeds the task list from
 those phase files at the start of its execution and keeps it in lock-step through implementation.
 
-There is no "3-Task Rule" and no phase-count threshold: task creation is not this skill's decision to
-make. On a `--plan-only` run (no cook handoff) it still creates no tasks — the plan files stand on
-their own.
+The same holds on a `--plan-only` run (no cook handoff): the plan files stand on their own.
 
 ## Plan Directory Resolution
 

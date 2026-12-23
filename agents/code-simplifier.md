@@ -63,7 +63,7 @@ disallowedTools: Artifact
     - Do not add features, tests, or documentation unless explicitly requested.
     - Skip files where simplification would yield no meaningful improvement.
     - If unsure whether a change preserves behavior, leave the code unchanged.
-    - Run `lsp_diagnostics` on each modified file to verify zero type errors after changes.
+    - After the changes, run the project's type check and lint and fix what you introduced.
   </Constraints>
 
   <Output_Format>
