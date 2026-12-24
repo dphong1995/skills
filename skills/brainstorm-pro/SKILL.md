@@ -27,7 +27,7 @@ Read `references/design-flow.md` now and run its Phases 1–6 as written. The do
 
 **Path:** `{plan-root}/{YYYY-MM-DD}-{kebab-slug}/spec.md`, where `{plan-root}` is the project's existing plan directory (`plans/`, else `ai_docs/`, else `docs/plans/`). Same directory ck-plan will resolve to, so the spec and the plan land together — see ck-plan's SKILL.md § "Plan Directory Resolution".
 
-**NOT** `docs/superpowers/specs/` and **NOT** `.omc/specs/` — keep within the project's plan root for the ck-plan handoff.
+**NOT** `docs/superpowers/specs/` — keep within the project's plan root for the ck-plan handoff.
 
 ```
 design-flow.md (Phase 1–6) → Phase 7: ck-plan
