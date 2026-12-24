@@ -7,11 +7,10 @@ use claude_sessions_core::store::{
 };
 use claude_sessions_core::tasks::Todo;
 use claude_sessions_core::transcript::{Pending, PendingState};
-use claude_sessions_core::transcript_scanner::{ScanTarget, TranscriptScanner};
+use claude_sessions_core::transcript_scanner::TranscriptScanner;
 use std::collections::{HashMap, HashSet};
 use std::slice::from_ref;
 use std::sync::Mutex;
-use std::sync::mpsc::channel;
 use std::time::{Duration, SystemTime};
 
 fn secs(t: SystemTime, s: u64) -> SystemTime {
@@ -1642,7 +1641,6 @@ fn a_too_long_command_is_never_valid_to_approve() {
 struct Repos {
     _root: TempDir,
     a: String,
-    b: String,
     wt: String,
 }
 
@@ -1663,7 +1661,6 @@ fn repos() -> Repos {
     let text = |p: &std::path::Path| p.to_str().unwrap().to_string();
     Repos {
         a: text(&a),
-        b: text(&b),
         wt: text(&wt),
         _root: root,
     }
@@ -1785,25 +1782,7 @@ fn no_branch_goes_to_the_pr_monitor_before_the_first_scan() {
     let (dir, projects, r) = (make_temp_dir(), make_temp_dir(), repos());
     // Launched in the worktree, so the branch shown before the scan has an open PR.
     launched(dir.path(), projects.path(), &r.wt, &[&r.wt]);
-    // Hold the scan thread on another transcript, so the session's own stays unscanned.
-    let scanner = TranscriptScanner::new(true);
-    let (held_tx, held_rx) = channel();
-    let (release_tx, release_rx) = channel::<()>();
-    scanner.set_on_publish(Box::new(move |_| {
-        let _ = held_tx.send(());
-        // Bounded: a failed assertion drops the store, which joins this thread, before `release_tx`.
-        let _ = release_rx.recv_timeout(Duration::from_secs(10));
-    }));
-    let other = write_transcript(projects.path(), &r.b, "held", &[String::new()]);
-    scanner.update(
-        vec![ScanTarget {
-            session_id: "held".into(),
-            transcript: Some(other),
-            size: Some(0),
-        }],
-        SystemTime::now(),
-    );
-    held_rx.recv().unwrap();
+    let (scanner, release_tx) = held_scanner();
     let (prs, _) = recording_monitor();
     let mut store = git_store(dir.path(), projects.path(), scanner, Some(prs));
     store.refresh(SystemTime::now());

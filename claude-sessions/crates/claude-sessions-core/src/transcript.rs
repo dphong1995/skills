@@ -376,7 +376,7 @@ pub fn split_lines(data: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-fn parse_line(line: &[u8]) -> Option<Map<String, Value>> {
+pub(crate) fn parse_line(line: &[u8]) -> Option<Map<String, Value>> {
     match serde_json::from_slice(line) {
         Ok(Value::Object(o)) => Some(o),
         _ => None,
@@ -384,7 +384,7 @@ fn parse_line(line: &[u8]) -> Option<Map<String, Value>> {
 }
 
 /// `message.content` as a list of objects; `None` when it is anything else.
-fn content_blocks(o: &Map<String, Value>) -> Option<Vec<&Map<String, Value>>> {
+pub(crate) fn content_blocks(o: &Map<String, Value>) -> Option<Vec<&Map<String, Value>>> {
     o.get("message")?
         .get("content")?
         .as_array()?
@@ -397,7 +397,7 @@ pub fn flag(o: &Map<String, Value>, key: &str) -> bool {
     o.get(key).and_then(Value::as_bool) == Some(true)
 }
 
-fn str_field<'a>(o: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+pub(crate) fn str_field<'a>(o: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     o.get(key).and_then(Value::as_str)
 }
 

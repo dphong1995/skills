@@ -3,10 +3,12 @@
 
 use claude_sessions_core::shell::format_iso_date;
 use claude_sessions_core::transcript::project_dir_name;
+use claude_sessions_core::transcript_scanner::{ScanTarget, TranscriptScanner};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
 use std::time::SystemTime;
 
 pub const FRONTEND: &str = "/Users/phong/talo6-dct-frontend";
@@ -102,6 +104,39 @@ pub fn write_transcript(projects: &Path, cwd: &str, id: &str, lines: &[String]) 
     let f = d.join(format!("{id}.jsonl"));
     fs::write(&f, lines.join("\n")).unwrap();
     f
+}
+
+/// Writes a subagent transcript holding `line` next to `transcript`.
+pub fn write_subagent(transcript: &Path, line: &str) -> PathBuf {
+    let f = transcript
+        .with_extension("")
+        .join("subagents/agent-1.jsonl");
+    write(&f, &format!("{line}\n"));
+    f
+}
+
+/// A threaded scanner held while publishing another transcript, so later targets stay unscanned until the sender drops.
+pub fn held_scanner() -> (TranscriptScanner, Sender<()>) {
+    let scanner = TranscriptScanner::new(true);
+    let (held_tx, held_rx) = channel();
+    let (release_tx, release_rx) = channel::<()>();
+    scanner.set_on_publish(Box::new(move |_| {
+        let _ = held_tx.send(());
+        // Bounded: a failed assertion drops the store, which joins this thread, before the sender.
+        let _ = release_rx.recv_timeout(Duration::from_secs(10));
+    }));
+    let other = make_temp_dir();
+    scanner.update(
+        vec![ScanTarget {
+            session_id: "held".into(),
+            transcript: Some(write_transcript(other.path(), "/tmp/app", "held", &[])),
+            size: Some(0),
+            chrome: false,
+        }],
+        SystemTime::now(),
+    );
+    held_rx.recv().unwrap();
+    (scanner, release_tx)
 }
 
 pub fn tool_use_line(id: &str, name: &str, input: Value, sidechain: bool) -> String {
@@ -810,6 +845,7 @@ pub struct StoreSetup {
     pub feed: Option<claude_sessions_core::feed::FeedMonitor>,
     pub closed_store: Option<claude_sessions_core::closed_sessions::ClosedStore>,
     pub is_running: Option<Box<dyn Fn(i32) -> bool>>,
+    pub scanner: Option<TranscriptScanner>,
 }
 
 /// A store whose transcript lookups never touch the real `~/.claude/projects` and whose branch reader never touches a real repo.
@@ -833,7 +869,9 @@ pub fn make_store_with(dir: &Path, setup: StoreSetup) -> Store {
             feed: setup.feed,
             closed_store: setup.closed_store,
             is_running: setup.is_running,
-            scanner: claude_sessions_core::transcript_scanner::TranscriptScanner::new(false),
+            scanner: setup
+                .scanner
+                .unwrap_or_else(|| TranscriptScanner::new(false)),
             branch: Some(setup.branch.unwrap_or_else(|| Box::new(|_| None))),
             ..StoreOptions::default()
         },

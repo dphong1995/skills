@@ -263,10 +263,21 @@ impl Store {
                 session_id: s.id.clone(),
                 transcript: self.urls.get(&s.id).cloned(),
                 size: sizes.get(&s.id).copied(),
+                chrome: self.chrome_connected.contains(&s.id),
             })
             .collect();
         self.scanner.update(targets, now);
         let scans = self.scanner.take_snapshot();
+        let unscanned = |id: &str| !scans.contains_key(id) && sizes.contains_key(id);
+        // A connection left open from before `/clear` says nothing about this conversation.
+        self.chrome_uncounted = list
+            .iter()
+            .filter(|s| match scans.get(&s.id) {
+                Some(r) => r.after_clear && !r.used_chrome,
+                None => unscanned(&s.id),
+            })
+            .map(|s| s.id.clone())
+            .collect();
         for s in &mut list {
             let dirs = scans.get(&s.id).map_or(&[][..], |r| &r.dirs);
             self.set_place(s, dirs);
@@ -343,13 +354,12 @@ impl Store {
                 .iter()
                 .map(|s| {
                     let scan = scans.get(&s.id);
-                    // Before its transcript is first scanned the branch shown may not be the one worked on.
-                    let unscanned = scan.is_none() && sizes.contains_key(&s.id);
                     PRTarget {
                         session_id: s.id.clone(),
                         link_refs: scan.map(|r| r.pr_refs.clone()).unwrap_or_default(),
                         cwd: s.place.as_ref().map_or(&s.cwd, |p| &p.root).clone(),
-                        branch: s.branch.clone().filter(|_| !unscanned),
+                        // Before its transcript is first scanned the branch shown may not be the one worked on.
+                        branch: s.branch.clone().filter(|_| !unscanned(&s.id)),
                         hidden_refs: self.hidden_prs.get(&s.id).cloned().unwrap_or_default(),
                     }
                 })

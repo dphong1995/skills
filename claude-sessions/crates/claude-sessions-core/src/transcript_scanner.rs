@@ -3,12 +3,12 @@
 use crate::jira;
 use crate::pull_requests::{self, PRRef};
 use crate::time::secs_since;
-use crate::transcript::{self, flag, has, text_of};
+use crate::transcript::{self, content_blocks, flag, has, parse_line, str_field, text_of};
 use memchr::memmem::Finder;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::SystemTime;
@@ -36,6 +36,11 @@ pub struct ScanResult {
     pub version: u64,
     /// The distinct directories the main thread worked in, most recent first, at most `MAX_DIRS`; does not bump `version`.
     pub dirs: Vec<String>,
+    /// A `/clear` line was seen; `used_chrome` counts from the last one. Does not bump `version`.
+    pub after_clear: bool,
+    /// The main thread or, for a connected session, a subagent called a chrome-devtools tool since that `/clear`; only
+    /// looked for after one, and does not bump `version`.
+    pub used_chrome: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +48,8 @@ pub struct ScanTarget {
     pub session_id: String,
     pub transcript: Option<PathBuf>,
     pub size: Option<u64>,
+    /// The session is connected to Chrome, so its subagents may be looked at.
+    pub chrome: bool,
 }
 
 const CHUNK_BYTES: u64 = 1 << 20;
@@ -50,11 +57,18 @@ const MAX_LINE_BYTES: usize = 4 << 20;
 const FORGET_AFTER: f64 = 30.0;
 const MAX_DIRS: usize = 32;
 
-struct State {
-    url: PathBuf,
+/// How far one file has been read.
+#[derive(Default)]
+struct Tail {
     offset: u64,
     carry: Vec<u8>,
     skipping: bool,
+}
+
+struct State {
+    url: PathBuf,
+    tail: Tail,
+    subagents: HashMap<PathBuf, Tail>,
     counter: u64,
     /// The current turn began with a prompt the user typed, or with the report of an agent launched in such a turn.
     your_turn: bool,
@@ -68,9 +82,8 @@ impl State {
     fn new(url: PathBuf, last_seen: SystemTime) -> Self {
         Self {
             url,
-            offset: 0,
-            carry: Vec::new(),
-            skipping: false,
+            tail: Tail::default(),
+            subagents: HashMap::new(),
             counter: 0,
             your_turn: false,
             your_tool_uses: HashSet::new(),
@@ -203,17 +216,20 @@ impl Inner {
             let known = states.remove(&t.session_id);
             let mut fresh = known.is_none();
             let mut s = known.unwrap_or_else(|| State::new(url.clone(), now));
-            if s.url != *url || size < s.offset {
+            if s.url != *url || size < s.tail.offset {
                 s = State::new(url.clone(), now);
                 fresh = true;
             }
             s.last_seen = now;
-            let before = s.offset;
-            let n = scan(&mut s, size);
+            let (before, used_before) = (s.tail.offset, s.result.used_chrome);
+            let mut n = scan(&mut s, size);
+            if t.chrome && s.result.after_clear && !s.result.used_chrome {
+                n += scan_subagents(&mut s);
+            }
             {
                 let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
                 // Copy the result only for a new state or when this scan read something.
-                if fresh || s.offset != before {
+                if fresh || s.tail.offset != before || s.result.used_chrome != used_before {
                     shared
                         .snapshot
                         .insert(t.session_id.clone(), s.result.clone());
@@ -242,52 +258,93 @@ impl Inner {
     }
 }
 
-/// Reads `[offset, size)` in chunks; returns how many lines were parsed as JSON.
-fn scan(s: &mut State, size: u64) -> usize {
-    let mut parsed = 0;
-    while s.offset < size {
-        let mut chunk = transcript::read(&s.url, s.offset, size.min(s.offset + CHUNK_BYTES));
+/// Reads `[offset, size)` in chunks and passes each complete line to `on_line`.
+fn read_lines(url: &Path, tail: &mut Tail, size: u64, mut on_line: impl FnMut(&[u8])) {
+    while tail.offset < size {
+        let mut chunk = transcript::read(url, tail.offset, size.min(tail.offset + CHUNK_BYTES));
         if chunk.is_empty() {
             break;
         }
-        s.offset += chunk.len() as u64;
-        let buf = if s.skipping {
+        tail.offset += chunk.len() as u64;
+        let buf = if tail.skipping {
             let Some(nl) = memchr::memchr(b'\n', &chunk) else {
                 continue;
             };
-            s.skipping = false;
+            tail.skipping = false;
             chunk.drain(..=nl);
             chunk
-        } else if s.carry.is_empty() {
+        } else if tail.carry.is_empty() {
             chunk
         } else {
-            let mut b = std::mem::take(&mut s.carry);
+            let mut b = std::mem::take(&mut tail.carry);
             b.extend_from_slice(&chunk);
             b
         };
         if let Some(end) = memchr::memrchr(b'\n', &buf) {
-            s.carry = buf[end + 1..].to_vec();
+            tail.carry = buf[end + 1..].to_vec();
             for line in transcript::split_lines(&buf[..end]) {
-                if line.len() > MAX_LINE_BYTES {
-                    continue;
+                if line.len() <= MAX_LINE_BYTES {
+                    on_line(line);
                 }
-                // Before `keep`: most directory changes are on tool lines, which it drops.
-                parsed += record_cwd(line, s);
-                if s.your_turn {
-                    record_tool_use(line, s);
-                }
-                if !keep(line) {
-                    continue;
-                }
-                parsed += 1;
-                absorb(line, s);
             }
         } else {
-            s.carry = buf;
+            tail.carry = buf;
         }
-        if s.carry.len() > MAX_LINE_BYTES {
-            s.carry = Vec::new();
-            s.skipping = true;
+        if tail.carry.len() > MAX_LINE_BYTES {
+            tail.carry = Vec::new();
+            tail.skipping = true;
+        }
+    }
+}
+
+/// Reads what the transcript gained; returns how many lines were parsed as JSON.
+fn scan(s: &mut State, size: u64) -> usize {
+    let mut parsed = 0;
+    let url = s.url.clone();
+    let mut tail = std::mem::take(&mut s.tail);
+    read_lines(&url, &mut tail, size, |line| {
+        // Before `keep`: most directory changes and every tool call are on lines it drops.
+        parsed += record_cwd(line, s);
+        parsed += record_chrome(line, s);
+        if s.your_turn {
+            record_tool_use(line, s);
+        }
+        if keep(line) {
+            parsed += 1;
+            absorb(line, s);
+        }
+    });
+    s.tail = tail;
+    parsed
+}
+
+/// Looks for a Chrome call in what the subagent transcripts gained; returns how many lines were parsed as JSON.
+fn scan_subagents(s: &mut State) -> usize {
+    let mut parsed = 0;
+    // A file is first read from its start, which is right: `/clear` starts a new transcript, so a new subagents folder.
+    let Ok(entries) = std::fs::read_dir(s.url.with_extension("").join("subagents")) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with("agent-") || !name.ends_with(".jsonl") {
+            continue;
+        }
+        let Ok(size) = entry.metadata().map(|m| m.len()) else {
+            continue;
+        };
+        let path = entry.path();
+        let mut tail = s.subagents.remove(&path).unwrap_or_default();
+        if size < tail.offset {
+            tail = Tail::default();
+        }
+        read_lines(&path, &mut tail, size, |line| {
+            parsed += record_chrome(line, s)
+        });
+        s.subagents.insert(path, tail);
+        if s.result.used_chrome {
+            break;
         }
     }
     parsed
@@ -322,6 +379,32 @@ static TOOL_USE_ID_MARK: LazyLock<Finder<'static>> =
 
 const CWD_MARK: &[u8] = b"\"cwd\":\"";
 static CWD: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(CWD_MARK));
+
+const CHROME_NAME: &str = "chrome-devtools";
+static CHROME: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(CHROME_NAME.as_bytes()));
+const CLEAR_COMMAND: &str = "<command-name>/clear</command-name>";
+
+/// Notes a chrome-devtools tool call made after `/clear`; returns how many lines were parsed as JSON.
+fn record_chrome(line: &[u8], s: &mut State) -> usize {
+    if !s.result.after_clear
+        || s.result.used_chrome
+        || !has(line, &CHROME)
+        || !has(line, &ASSISTANT)
+        || !has(line, &TOOL_USE)
+    {
+        return 0;
+    }
+    let Some(o) = parse_line(line) else {
+        return 1;
+    };
+    s.result.used_chrome = str_field(&o, "type") == Some("assistant")
+        && content_blocks(&o).into_iter().flatten().any(|b| {
+            str_field(b, "type") == Some("tool_use")
+                && str_field(b, "name")
+                    .is_some_and(|n| n.starts_with("mcp__") && n.contains(CHROME_NAME))
+        });
+    1
+}
 
 /// Moves the line's top-level `cwd` to the front of `dirs`; returns how many lines were parsed as JSON. The raw bytes
 /// never match message text (its quotes are escaped) but do match nested objects, so a value that differs from the
@@ -416,6 +499,14 @@ fn absorb(line: &[u8], s: &mut State) {
         return;
     };
     let is_user = ty == "user";
+    if is_user
+        && content
+            .as_str()
+            .is_some_and(|c| c.starts_with(CLEAR_COMMAND))
+    {
+        s.result.after_clear = true;
+        s.result.used_chrome = false;
+    }
     let text = match content {
         Value::String(str) => {
             if is_user && pull_requests::is_shell_output(str) {

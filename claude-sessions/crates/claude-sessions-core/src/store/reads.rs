@@ -17,7 +17,10 @@ impl Store {
         if let Some(u) = self.urls.get(id) {
             return Some(u.clone());
         }
-        if let Some(tried) = self.url_tried.get(id)
+        // A connected session is looked up every time: right after `/clear` its new transcript may not exist yet, and
+        // until it is found the connection is shown.
+        if !self.chrome_connected.contains(id)
+            && let Some(tried) = self.url_tried.get(id)
             && *tried == since
         {
             return None;

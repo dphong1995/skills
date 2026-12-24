@@ -5,8 +5,12 @@ use claude_sessions_core::chrome_allow::{
     Client, Env, LastKind, Look, Mcp, Outcome, Peer, State, claude_mcps, run_once,
 };
 use claude_sessions_core::procs::{RawProc, Scan};
+use claude_sessions_core::store::Store;
+use claude_sessions_core::transcript_scanner::TranscriptScanner;
+use serde_json::json;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const CHROME: i32 = 500;
@@ -1038,6 +1042,98 @@ fn other_outcomes_fill_the_status() {
     );
     store.set_chrome_outcome(Outcome::Failed { at });
     assert_eq!(store.chrome_last.unwrap().kind, LastKind::Failed);
+}
+
+/// A store whose session `a` is connected to Chrome and has a transcript holding `lines`.
+fn connected_with_transcript(
+    lines: &[String],
+    scanner: TranscriptScanner,
+) -> (Store, PathBuf, [tempfile::TempDir; 2]) {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut all = lines.to_vec();
+    all.push(String::new());
+    let path = write_transcript(projects.path(), "/tmp/app", "a", &all);
+    session(dir.path(), "a");
+    let mut store = make_store_with(
+        dir.path(),
+        StoreSetup {
+            projects: Some(projects.path().to_path_buf()),
+            scanner: Some(scanner),
+            ..StoreSetup::default()
+        },
+    );
+    store.set_chrome_connected(BTreeSet::from(["a".to_string()]));
+    (store, path, [dir, projects])
+}
+
+#[test]
+fn a_cleared_session_hides_a_connection_it_did_not_use() {
+    let (mut store, path, _dirs) = connected_with_transcript(
+        &[command_line("/clear", ""), user_line("hello", false, None)],
+        TranscriptScanner::new(false),
+    );
+    let now = SystemTime::now();
+    store.refresh(now);
+    assert!(store.snapshot().chrome_connected.is_empty());
+    let call = tool_use_line("t1", "mcp__chrome-devtools__new_page", json!({}), false);
+    append(&path, &(call + "\n"));
+    store.refresh(now + Duration::from_secs(1));
+    assert!(store.snapshot().chrome_connected.contains("a"));
+}
+
+#[test]
+fn a_cleared_session_found_after_a_missed_lookup_hides_its_connection() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    session(dir.path(), "a");
+    let mut store = make_store_with(
+        dir.path(),
+        StoreSetup {
+            projects: Some(projects.path().to_path_buf()),
+            ..StoreSetup::default()
+        },
+    );
+    store.set_chrome_connected(BTreeSet::from(["a".to_string()]));
+    let now = SystemTime::now();
+    store.refresh(now);
+    // The new transcript appears after the lookup, with the status unchanged.
+    write_transcript(
+        projects.path(),
+        "/tmp/app",
+        "a",
+        &[command_line("/clear", ""), String::new()],
+    );
+    store.refresh(now + Duration::from_secs(1));
+    assert!(store.snapshot().chrome_connected.is_empty());
+}
+
+#[test]
+fn a_cleared_connected_session_counts_a_subagent_using_chrome() {
+    let (mut store, path, _dirs) =
+        connected_with_transcript(&[command_line("/clear", "")], TranscriptScanner::new(false));
+    let call = tool_use_line("t1", "mcp__chrome-devtools__new_page", json!({}), true);
+    write_subagent(&path, &call);
+    store.refresh(SystemTime::now());
+    assert!(store.snapshot().chrome_connected.contains("a"));
+}
+
+#[test]
+fn a_connected_session_waits_for_its_first_scan() {
+    let (scanner, release_tx) = held_scanner();
+    let (mut store, _, _dirs) =
+        connected_with_transcript(&[user_line("hello", false, None)], scanner);
+    store.refresh(SystemTime::now());
+    assert!(store.snapshot().chrome_connected.is_empty());
+    drop(release_tx);
+}
+
+#[test]
+fn a_session_without_clear_stays_connected() {
+    let (mut store, _, _dirs) = connected_with_transcript(
+        &[user_line("hello", false, None)],
+        TranscriptScanner::new(false),
+    );
+    store.refresh(SystemTime::now());
+    assert!(store.snapshot().chrome_connected.contains("a"));
 }
 
 #[test]

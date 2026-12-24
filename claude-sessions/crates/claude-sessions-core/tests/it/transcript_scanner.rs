@@ -12,15 +12,20 @@ fn size(url: &Path) -> u64 {
 }
 
 fn scan(scanner: &TranscriptScanner, url: &Path) -> ScanResult {
+    scan_with(scanner, url, false).unwrap_or_default()
+}
+
+fn scan_with(scanner: &TranscriptScanner, url: &Path, chrome: bool) -> Option<ScanResult> {
     scanner.update(
         vec![ScanTarget {
             session_id: "a".into(),
             transcript: Some(url.to_path_buf()),
             size: Some(size(url)),
+            chrome,
         }],
         SystemTime::now(),
     );
-    scanner.take_snapshot().remove("a").unwrap_or_default()
+    scanner.take_snapshot().remove("a")
 }
 
 /// Keeps the temp dir alive next to the transcript path.
@@ -365,11 +370,13 @@ fn session_published_before_larger_one_finishes() {
                 session_id: "small".into(),
                 transcript: Some(small.clone()),
                 size: Some(size(&small)),
+                chrome: false,
             },
             ScanTarget {
                 session_id: "big".into(),
                 transcript: Some(big.clone()),
                 size: Some(size(&big)),
+                chrome: false,
             },
         ],
         SystemTime::now(),
@@ -497,4 +504,97 @@ fn unchanged_cwd_parses_nothing_more() {
     append(&t.path, &more);
     assert_eq!(scan(&s, &t.path).dirs, ["/a"]);
     assert_eq!(s.parsed_lines(), parsed);
+}
+
+fn clear() -> String {
+    command_line("/clear", "")
+}
+
+fn chrome_call(sidechain: bool) -> String {
+    tool_use_line("c", "mcp__chrome-devtools__new_page", json!({}), sidechain)
+}
+
+#[test]
+fn a_clear_line_and_a_chrome_call_are_seen() {
+    let t = transcript(&[clear(), user("hello")]);
+    let s = scanner();
+    let r = scan(&s, &t.path);
+    assert!(r.after_clear && !r.used_chrome);
+    let version = r.version;
+    append(&t.path, &(chrome_call(false) + "\n"));
+    let r = scan(&s, &t.path);
+    assert!(r.after_clear && r.used_chrome);
+    assert_eq!(r.version, version);
+    append(&t.path, &(clear() + "\n"));
+    let r = scan(&s, &t.path);
+    assert!(r.after_clear && !r.used_chrome);
+    assert_eq!(r.version, version);
+}
+
+#[test]
+fn quoted_clear_text_is_not_a_clear() {
+    let quoted = "<command-name>/clear</command-name>";
+    let result = json_line(json!({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "1", "content": quoted}]}}));
+    let blocks = json_line(json!({"type": "user", "message": {"content": [
+        {"type": "text", "text": quoted}]}}));
+    let t = transcript(&[
+        user(&format!("why does {quoted} show?")),
+        result,
+        blocks,
+        assistant(quoted),
+        user_line(quoted, true, None),
+    ]);
+    assert!(!scan(&scanner(), &t.path).after_clear);
+}
+
+#[test]
+fn a_chrome_tool_name_in_an_input_is_not_a_use() {
+    let name = "mcp__chrome-devtools__new_page";
+    let input = json!({"type": "tool_use", "name": name});
+    let result = json_line(json!({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "1", "content": name}]}}));
+    let t = transcript(&[
+        clear(),
+        tool_use_line("1", "Bash", input, false),
+        tool_use_line("2", "chrome-devtools", json!({}), false),
+        result,
+        assistant(name),
+    ]);
+    assert!(!scan(&scanner(), &t.path).used_chrome);
+}
+
+#[test]
+fn a_subagent_using_chrome_after_clear_counts() {
+    let t = transcript(&[clear()]);
+    let agent_file = write_subagent(&t.path, &agent("1", true));
+    let s = scanner();
+    let look = |chrome| scan_with(&s, &t.path, chrome).unwrap();
+    assert!(!look(true).used_chrome);
+    append(&agent_file, &(chrome_call(true) + "\n"));
+    let parsed = s.parsed_lines();
+    assert!(!look(false).used_chrome);
+    assert_eq!(s.parsed_lines(), parsed);
+    assert!(look(true).used_chrome);
+}
+
+// A read would move the file's offset past its call, so the call being found later shows it was left alone.
+#[test]
+fn no_subagent_file_is_read_without_a_clear() {
+    let t = transcript(&[user("hello")]);
+    write_subagent(&t.path, &chrome_call(true));
+    let s = scanner();
+    assert!(!scan_with(&s, &t.path, true).unwrap().used_chrome);
+    append(&t.path, &(clear() + "\n"));
+    assert!(scan_with(&s, &t.path, true).unwrap().used_chrome);
+}
+
+#[test]
+fn no_subagent_file_is_read_once_chrome_use_is_known() {
+    let t = transcript(&[clear(), chrome_call(false)]);
+    write_subagent(&t.path, &chrome_call(true));
+    let s = scanner();
+    assert!(scan_with(&s, &t.path, true).unwrap().used_chrome);
+    append(&t.path, &(clear() + "\n"));
+    assert!(scan_with(&s, &t.path, true).unwrap().used_chrome);
 }

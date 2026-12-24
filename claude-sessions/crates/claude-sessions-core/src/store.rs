@@ -202,6 +202,8 @@ pub struct Store {
     pub chrome_no_permission: bool,
     /// The sessions connected to Chrome after the last run of the `chrome-allow` thread.
     chrome_connected: BTreeSet<String>,
+    /// Sessions whose connection is not shown: they began with `/clear` and have not used Chrome, or are not scanned yet.
+    chrome_uncounted: HashSet<String>,
     pub empty_since: Option<SystemTime>,
     /// File reads done for the running-tool line, for tests.
     pub activity_reads: usize,
@@ -312,6 +314,7 @@ impl Store {
             chrome_last: None,
             chrome_no_permission: false,
             chrome_connected: BTreeSet::new(),
+            chrome_uncounted: HashSet::new(),
             empty_since: options.start_hidden.then_some(UNIX_EPOCH),
             activity_reads: 0,
             transcript_bytes_read: 0,
@@ -537,6 +540,7 @@ impl Store {
     fn listed_chrome_connected(&self) -> BTreeSet<String> {
         self.chrome_connected
             .iter()
+            .filter(|id| !self.chrome_uncounted.contains(*id))
             .filter(|id| self.sessions.iter().any(|s| s.id == **id))
             .cloned()
             .collect()
