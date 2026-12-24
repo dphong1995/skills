@@ -11,11 +11,12 @@ use crate::layout::{Anchor, HAnchor};
 use crate::panel_state::{EditKind, Editing};
 use crate::pr_monitor::PRMonitor;
 use crate::procs::ProcTable;
-use crate::pull_requests::PRRef;
+use crate::pull_requests::{PRRef, PRStatus};
 use crate::quota::Quota;
 use crate::store::{
     BackgroundRow, ItemTone, LinkItem, LinkKind, LinkSection, NewMark, SendKey, SendKind, SendState,
 };
+use crate::tasks::Todo;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use url::Url;
@@ -1402,7 +1403,7 @@ pub fn state_40_procs_live_open(dir: &Path, now: SystemTime) -> State {
     f.done()
 }
 
-/// The card of a session connected to Chrome: its own line under the folder line.
+/// The card of a session connected to Chrome: the Chrome line in its footer.
 pub fn state_62_chrome_allowed(dir: &Path, now: SystemTime) -> State {
     let (mut snap, panel) = state_40_procs_live_open(dir, now);
     let with_procs = snap
@@ -1410,12 +1411,12 @@ pub fn state_62_chrome_allowed(dir: &Path, now: SystemTime) -> State {
         .iter()
         .find(|s| snap.procs.get(&s.id).is_some_and(|p| p.has_suffix()))
         .map(|s| s.id.clone())
-        .expect("a session with a process tail");
+        .expect("a session with process numbers");
     snap.chrome_connected.insert(with_procs);
     (snap, panel)
 }
 
-/// Long repo, branch and worktree names beside two ports, heavy memory and the Chrome line, over a question.
+/// Long repo, branch and worktree names over a question, with two ports, heavy memory and the Chrome line in the footer.
 pub fn state_63_long_work_place(dir: &Path, now: SystemTime) -> State {
     work_place(
         dir,
@@ -1439,18 +1440,7 @@ pub fn state_64_work_place(dir: &Path, now: SystemTime) -> State {
 
 fn work_place(dir: &Path, now: SystemTime, repo: &str, branch: &str, worktree: &str) -> State {
     let (mut snap, panel) = question(dir, now, 1);
-    let session = snap
-        .sessions
-        .iter_mut()
-        .find(|s| s.id == "a")
-        .expect("the asking session");
-    session.branch = Some(branch.into());
-    session.place = Some(WorkPlace {
-        root: BACKEND.into(),
-        repo: repo.into(),
-        branch: Some(branch.into()),
-        worktree: Some(worktree.into()),
-    });
+    place(&mut snap, "a", repo, branch, Some(worktree));
     snap.procs.insert(
         "a".into(),
         session_procs(
@@ -1465,6 +1455,151 @@ fn work_place(dir: &Path, now: SystemTime, repo: &str, branch: &str, worktree: &
         ),
     );
     snap.chrome_connected.insert("a".into());
+    (snap, panel)
+}
+
+/// Puts session `id` of `snap` in `repo` on `branch`, inside `worktree` when given.
+fn place(snap: &mut Snapshot, id: &str, repo: &str, branch: &str, worktree: Option<&str>) {
+    let session = snap
+        .sessions
+        .iter_mut()
+        .find(|s| s.id == id)
+        .expect("a session to place");
+    session.branch = Some(branch.into());
+    session.place = Some(WorkPlace {
+        root: BACKEND.into(),
+        repo: repo.into(),
+        branch: Some(branch.into()),
+        worktree: worktree.map(Into::into),
+    });
+}
+
+/// A running session with a footer: a two-line title from a slash command, a worktree named like its branch, a task
+/// line, a command, two ports, heavy memory and Chrome.
+pub fn state_65_card_footer(dir: &Path, now: SystemTime) -> State {
+    let mut f = Fx::new(dir, now);
+    f.session("a", "busy", 65.0, "pulse-app-1f", FRONTEND);
+    f.refresh(0.0);
+    f.hover();
+    let (mut snap, panel) = f.done();
+    place(
+        &mut snap,
+        "a",
+        "pulse-app",
+        "ui-ux-quality",
+        Some("ui-ux-quality"),
+    );
+    let prompt = "Review lại UI/UX của toàn bộ hệ thống xem nó đã chuẩn chỉnh chưa, đẹp, thân thiện với người dùng mới chưa";
+    for s in &mut snap.sessions {
+        s.first_prompt = Some(prompt.into());
+        s.first_prompt_tip = Some(format!(
+            "/brainstorm-pro review{}",
+            prompt.trim_start_matches("Review")
+        ));
+        s.todo = Some(Todo {
+            done: 9,
+            total: 13,
+            current: Some("Phase 10: Shared docs and live check".into()),
+        });
+        s.activity = Some("evaluate_script".into());
+    }
+    snap.procs.insert(
+        "a".into(),
+        session_procs(
+            "a",
+            vec![
+                proc_group("a", 101, "next dev", &[3000], 412, None),
+                proc_group("a", 102, "storybook", &[3999], 300, None),
+            ],
+            Some(claude_group("a", "Claude và MCP", 2155)),
+            None,
+            0,
+        ),
+    );
+    snap.chrome_connected.insert("a".into());
+    (snap, panel)
+}
+
+/// The data of `65-card-footer`; the harness renders it in the light appearance.
+pub fn state_light_65_card_footer(dir: &Path, now: SystemTime) -> State {
+    state_65_card_footer(dir, now)
+}
+
+/// A finished session with a PR and its process list open without Chrome, a running one with Chrome and no numbers
+/// whose worktree is named unlike its branch, and a running one with no footer.
+pub fn state_66_card_footer_states(dir: &Path, now: SystemTime) -> State {
+    let mut f = Fx::new(dir, now);
+    f.session(
+        "a",
+        "idle",
+        120.0,
+        "Thêm bộ lọc site cho dashboard",
+        FRONTEND,
+    );
+    f.session(
+        "b",
+        "busy",
+        180.0,
+        "Kiểm tra trang đăng nhập trên Chrome",
+        BACKEND,
+    );
+    f.session("c", "busy", 840.0, "Dọn migration cũ", BACKEND);
+    f.refresh(0.0);
+    f.hover();
+    f.panel.open_procs.insert("a".into());
+    let (mut snap, panel) = f.done();
+    place(
+        &mut snap,
+        "a",
+        "talo6-dct-frontend",
+        "feature/site-filter",
+        Some("site-filter"),
+    );
+    place(&mut snap, "b", "pulse-app", "main", Some("thu-nghiem"));
+    place(&mut snap, "c", "talo6-dct-backend", "master", None);
+    for s in &mut snap.sessions {
+        match s.id.as_str() {
+            "a" => {
+                s.last_reply =
+                    Some("Đã thêm bộ lọc và test. Bạn xem lại phần phân trang giúp tôi.".into());
+                s.prs = vec![PRStatus {
+                    ref_: pr_ref(7583),
+                    url: Url::parse(&pr_url(7583)).expect("a PR URL"),
+                    state: "OPEN".into(),
+                    reviewers: 2,
+                    approved: 1,
+                    changes_requested: 0,
+                    comments: 0,
+                    commit: None,
+                    source_repo: None,
+                    branch: None,
+                    title: Some("Add site filter".into()),
+                    last_other: None,
+                    approvers: Default::default(),
+                    author: None,
+                    rabbit: None,
+                    rabbit_status: None,
+                    rabbit_since: None,
+                    rabbit_threads: None,
+                    rabbit_others_pending: false,
+                    pipeline_failed: false,
+                }];
+            }
+            "b" => s.activity = Some("Bash: pnpm test login".into()),
+            _ => s.activity = Some("Bash: pnpm migration:run".into()),
+        }
+    }
+    snap.procs.insert(
+        "a".into(),
+        session_procs(
+            "a",
+            vec![proc_group("a", 101, "vite", &[5173], 412, None)],
+            Some(claude_group("a", "Claude và MCP", 750)),
+            None,
+            0,
+        ),
+    );
+    snap.chrome_connected.insert("b".into());
     (snap, panel)
 }
 
@@ -1764,6 +1899,9 @@ pub const STATES: &[(&str, StateFn)] = &[
     ("62-chrome-allowed", state_62_chrome_allowed),
     ("63-long-work-place", state_63_long_work_place),
     ("64-work-place", state_64_work_place),
+    ("65-card-footer", state_65_card_footer),
+    ("light-65-card-footer", state_light_65_card_footer),
+    ("66-card-footer-states", state_66_card_footer_states),
     ("reply-1-buttons", state_reply_1_buttons),
     ("reply-2-editor", state_reply_2_editor),
     ("40-card-states", state_40_card_states),

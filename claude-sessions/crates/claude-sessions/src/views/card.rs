@@ -1,50 +1,69 @@
-//! One session row of an inset grouped list: status glyph, title (with the process tail at its right), the state word and
-//! folder line, reply / task / activity lines and the right column (time, and `Trả lời` / `Dừng` while the row is hovered
-//! or selected; a session outside cmux has the end control `✕` there instead). Rows of one section are drawn as one rounded
-//! group, each row knowing its place in it. Blocks (approval, question, PR rows, chips) are drawn by their own modules at
-//! the rect `card_layout` placed them.
+//! One session row of an inset grouped list: status glyph, title, the place line (state word, repo and branch, `wt` tag,
+//! agents), reply / task / activity lines, the footer (the Chrome line and the process numbers) and the right column (the
+//! time, replaced by `Trả lời` / `Dừng` while the row is hovered or selected; a session outside cmux has the end control
+//! `✕` there instead). Rows of one section are drawn as one rounded group, each row knowing its place in it. Blocks
+//! (approval, question, PR rows, chips) are drawn by their own modules at the rect `card_layout` placed them.
 
 use super::{Canvas, Ctx, RowPos, approval, chips, pr_row, proc_row, question};
 use crate::hits::{Target, is_armed};
 use crate::theme;
+use claude_sessions_core::git_branch::WorkPlace;
 use claude_sessions_core::layout::{
-    BLOCK_GAP, Block, CARD_INSET, CARD_PAD_RIGHT, CARD_PAD_Y, CARD_W, CLOSED_CHILD_H, CardLayout,
-    FIELD_H, PANEL_PAD, REPLY_GAP, SPARKLE_W, SUB_H, SUFFIX_GAP, TEXT_W, TITLE_LINE_H,
-    right_column_w, state_label,
+    ACTIVITY_GAP, BLOCK_GAP, Block, CARD_INSET, CARD_PAD_RIGHT, CARD_PAD_Y, CARD_W, CLOSED_CHILD_H,
+    CardLayout, FIELD_H, FOOTER_GAP, FOOTER_PAD, FOOTER_RULE_H, PANEL_PAD, PLACE_GAP, REPLY_GAP,
+    SPARKLE_W, SUB_H, SUFFIX_GAP, TEXT_W, TODO_GAP, state_label,
 };
 use claude_sessions_core::procs::GroupKind;
 use claude_sessions_core::scene::{Align, Node, Rect, ThemeColor, Weight};
 use claude_sessions_core::store::{SendKey, SendKind, Session};
 use claude_sessions_core::text;
 
-/// Under the folder line while the session is connected to Chrome.
+/// In the footer while the session is connected to Chrome.
 const CHROME_LINE: &str = "✓ Phiên này đang dùng Chrome";
+/// Least space between the Chrome line and the process numbers.
+const FOOTER_SPACE: f64 = 8.0;
+/// The `wt` tag: the space before it, the space beside its letters and its height.
+const TAG_GAP: f64 = 6.0;
+const TAG_PAD: f64 = 5.0;
+pub const TAG_H: f64 = 14.0;
 
 pub fn key(id: &str) -> String {
     format!("card-{id}")
 }
 
-/// `folder · branch (wt:worktree)`: where the session works.
-fn work_place(s: &Session) -> String {
+/// `repo · branch`, or the repo alone without a branch.
+fn repo_branch(s: &Session) -> String {
     let mut t = s.folder();
     if let Some(b) = s.branch.as_deref().filter(|b| !b.is_empty()) {
         t.push_str(" · ");
         t.push_str(b);
     }
+    t
+}
+
+/// `repo · branch (wt:worktree)`: where the session works.
+fn work_place(s: &Session) -> String {
+    let mut t = repo_branch(s);
     if let Some(w) = s.place.as_ref().and_then(|p| p.worktree.as_deref()) {
         t.push_str(&format!(" (wt:{w})"));
     }
     t
 }
 
-/// `work_place`, plus the running agent count.
-pub fn subtitle(s: &Session) -> String {
-    let mut t = work_place(s);
-    match s.agent_count() {
-        0 => {}
-        n => t.push_str(&format!(" · {n} agent")),
+/// Whether the worktree is shown as the `wt` tag instead of by name.
+fn tagged(s: &Session) -> bool {
+    s.place
+        .as_ref()
+        .is_some_and(WorkPlace::worktree_repeats_branch)
+}
+
+/// The text of the place line that may be cut: `work_place` without a worktree the `wt` tag stands for.
+pub fn place_text(s: &Session) -> String {
+    if tagged(s) {
+        repo_branch(s)
+    } else {
+        work_place(s)
     }
-    t
 }
 
 pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos) -> Node {
@@ -106,88 +125,30 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
         tx += SPARKLE_W;
     }
     let text_h = layout.title_text_h.min(layout.title_h);
+    let title_top = CARD_PAD_Y + ((layout.title_h - text_h) / 2.0).floor();
+    let title = Rect::new(tx, title_top, layout.title_w, text_h);
     c.text(
-        Rect::new(
-            tx,
-            CARD_PAD_Y + ((layout.title_h - text_h) / 2.0).floor(),
-            layout.title_w,
-            text_h,
-        ),
+        title,
         s.title(),
         theme::TITLE_FONT,
         theme::solid(ThemeColor::Text),
         2,
         Align::Left,
     );
-
-    process_tail(ctx, &mut c, s, layout);
-
-    // The folder line: the state word in its colour, then `· folder · branch`. It takes the whole text column: the quick
-    // button and its capsule end where the title line does.
-    let sub = Rect::new(CARD_INSET, CARD_PAD_Y + layout.title_h, TEXT_W, SUB_H);
-    let label = state_label(s);
-    let mut word = sub;
-    let (rest_x, rest) = if label.is_empty() {
-        (sub.x, subtitle(s))
+    // The original prompt, else the whole title when two lines cut it.
+    if let Some(tip) = s.title_tip() {
+        c.tip(title, tip);
     } else {
-        let w = ctx.text_w(&label, &theme::SUB_EM_FONT).ceil();
-        word.w = w.min(sub.w);
-        c.text(
-            word,
-            &label,
-            theme::SUB_EM_FONT,
-            theme::status_color(s),
-            1,
-            Align::Left,
-        );
-        (sub.x + w + 4.0, format!("· {}", subtitle(s)))
-    };
-    let rest_w = (sub.x + sub.w - rest_x).max(0.0);
-    // AppKit reads a zero width as no limit.
-    if rest_w > 0.0 {
-        c.text(
-            Rect::new(rest_x, sub.y, rest_w, SUB_H),
-            &rest,
-            theme::SUB_FONT,
-            theme::solid(ThemeColor::TextSecondary),
-            1,
-            Align::Left,
-        );
-    }
-    let full = ctx.text_w(&rest, &theme::SUB_FONT);
-    // Where the folder tooltip ends: the agent count's own tooltip wins where it is visible.
-    let mut place_end = rest_x + rest_w;
-    if s.agent_count() > 0 {
-        // The ` · N agent` tail lists the running agents.
-        let tail = ctx.text_w(&format!(" · {} agent", s.agent_count()), &theme::SUB_FONT);
-        let end = (rest_x + full).min(rest_x + rest_w);
-        let from = (rest_x + full - tail).min(rest_x + rest_w);
-        c.tip(
-            Rect::new(from, sub.y, end - from, sub.h),
-            &s.agents.join("\n"),
-        );
-        place_end = from;
-    }
-    if full > rest_w {
-        // A state word that leaves no room for the folder carries its tooltip.
-        let place = if rest_w > 0.0 {
-            Rect::new(rest_x, sub.y, place_end - rest_x, sub.h)
-        } else {
-            word
-        };
-        c.tip(place, &work_place(s));
+        // `title_text_h` is the height of at most two lines: taller unlimited means the title is cut.
+        let full = view
+            .measure
+            .measure(s.title(), &theme::TITLE_FONT, layout.title_w, 0);
+        if full.h > layout.title_text_h {
+            c.tip(title, s.title());
+        }
     }
 
-    if snap.chrome_connected.contains(&s.id) {
-        c.text(
-            Rect::new(sub.x, sub.y + SUB_H, sub.w, SUB_H),
-            CHROME_LINE,
-            theme::SUB_EM_FONT,
-            theme::solid(ThemeColor::Green),
-            1,
-            Align::Left,
-        );
-    }
+    place_line(ctx, &mut c, s, CARD_PAD_Y + layout.title_h + PLACE_GAP);
 
     for p in &layout.blocks {
         let block = Rect::new(0.0, p.y, CARD_W, p.h);
@@ -218,8 +179,7 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
             }
             Block::Todo => {
                 if let Some(todo) = &s.todo {
-                    // The line sits 7 pt under what is above it.
-                    let line = Rect::new(CARD_INSET, p.y + 7.0, TEXT_W, SUB_H);
+                    let line = Rect::new(CARD_INSET, p.y + TODO_GAP, TEXT_W, SUB_H);
                     let track = Rect::new(line.x, line.y + (SUB_H - 4.0) / 2.0, 56.0, 4.0);
                     c.rrect(track, 2.0, Some(theme::solid(ThemeColor::Fill)), None);
                     let done = if todo.total == 0 {
@@ -247,15 +207,8 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
             }
             Block::Activity => {
                 if let Some(a) = s.activity.as_deref() {
-                    let line = Rect::new(CARD_INSET, p.y + 7.0, TEXT_W, SUB_H);
-                    c.symbol(
-                        "chevron.right",
-                        Rect::new(line.x, line.y + 3.0, 8.0, 9.0),
-                        theme::solid(ThemeColor::TextSecondary),
-                        Weight::Bold,
-                    );
                     c.text(
-                        Rect::new(line.x + 14.0, line.y, line.w - 14.0, SUB_H),
+                        Rect::new(CARD_INSET, p.y + ACTIVITY_GAP, TEXT_W, SUB_H),
                         a,
                         theme::META_MONO_FONT,
                         theme::solid(ThemeColor::TextSecondary),
@@ -284,10 +237,11 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
             Block::Chips => chips::draw_chips(ctx, &mut c, s, block),
             Block::LinkList => chips::draw_link_list(ctx, &mut c, s, block),
             Block::Editor => reply_editor(&mut c, s, ctx, p.y),
+            Block::Footer => footer(ctx, &mut c, s, layout, p.y),
         }
     }
 
-    right_column(ctx, &mut c, s, hovered || selected);
+    right_column(ctx, &mut c, s, hovered || selected, title_top);
     // The row body last: controls above come first in hit order.
     c.hit(
         Rect::new(0.0, 0.0, CARD_W, layout.height),
@@ -300,22 +254,140 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
     )
 }
 
-/// The process tail at the right end of the first title line, before the right column: its parts, then the chevron that
-/// opens the process list.
-fn process_tail(ctx: &Ctx, c: &mut Canvas, s: &Session, layout: &CardLayout) {
+/// The state word in its colour, then `· repo · branch`, the `wt` tag or `(wt:name)`, and ` · N agent`, on the line at
+/// `y`. Only the place is cut: the agent count and then the tag are each drawn whole, or not at all when the state word
+/// leaves them no room.
+fn place_line(ctx: &Ctx, c: &mut Canvas, s: &Session, y: f64) {
+    let right = CARD_INSET + TEXT_W;
+    let label = state_label(s);
+    let mut word = Rect::new(CARD_INSET, y, 0.0, SUB_H);
+    let mut x = CARD_INSET;
+    if !label.is_empty() {
+        let w = ctx.text_w(&label, &theme::SUB_EM_FONT).ceil();
+        word.w = w.min(TEXT_W);
+        c.text(
+            word,
+            &label,
+            theme::SUB_EM_FONT,
+            theme::status_color(s),
+            1,
+            Align::Left,
+        );
+        x += w + 4.0;
+    }
+    let rest = if label.is_empty() {
+        place_text(s)
+    } else {
+        format!("· {}", place_text(s))
+    };
+    let room = right - x;
+    let agents = (s.agent_count() > 0)
+        .then(|| format!(" · {} agent", s.agent_count()))
+        .map(|t| {
+            let w = ctx.text_w(&t, &theme::SUB_FONT).ceil();
+            (t, w)
+        })
+        .filter(|(_, w)| *w <= room);
+    let mut kept = agents.as_ref().map_or(0.0, |(_, w)| *w);
+    let tag_w = tagged(s).then(|| ctx.text_w("wt", &theme::TAG_FONT).ceil() + 2.0 * TAG_PAD);
+    let tag_fit = tag_w.filter(|w| kept + TAG_GAP + w <= room);
+    kept += tag_fit.map_or(0.0, |w| TAG_GAP + w);
+    let full = ctx.text_w(&rest, &theme::SUB_FONT).ceil();
+    let avail = room - kept;
+    let rest_w = full.min(avail).max(0.0);
+    // AppKit reads a zero width as no limit: `Canvas::text` drops it.
+    c.text(
+        Rect::new(x, y, rest_w, SUB_H),
+        &rest,
+        theme::SUB_FONT,
+        theme::solid(ThemeColor::TextSecondary),
+        1,
+        Align::Left,
+    );
+    let mut end = x + rest_w;
+    if let Some(w) = tag_fit {
+        end = wt_tag(c, end + TAG_GAP, y, w);
+    }
+    if full > rest_w || tag_w.is_some() {
+        // A state word that leaves no room for the place carries its tooltip.
+        let over = if end > x {
+            Rect::new(x, y, end - x, SUB_H)
+        } else {
+            word
+        };
+        c.tip(over, &work_place(s));
+    }
+    if let Some((agents, w)) = agents {
+        let rect = Rect::new(end, y, w, SUB_H);
+        c.text(
+            rect,
+            &agents,
+            theme::SUB_FONT,
+            theme::solid(ThemeColor::TextSecondary),
+            1,
+            Align::Left,
+        );
+        // The tail lists the running agents.
+        c.tip(rect, &s.agents.join("\n"));
+    }
+}
+
+/// The `wt` tag `w` wide at `x` on the place line at `y`. Returns its right edge.
+fn wt_tag(c: &mut Canvas, x: f64, y: f64, w: f64) -> f64 {
+    let tag = Rect::new(x, y + 1.0, w, TAG_H);
+    c.rrect(
+        tag,
+        theme::TAG_RADIUS,
+        Some(theme::solid(ThemeColor::Fill)),
+        None,
+    );
+    // Half a point under the tag's top: the smaller font then sits on the line's baseline.
+    c.text(
+        Rect::new(tag.x, y + 1.5, tag.w, 12.0),
+        "wt",
+        theme::TAG_FONT,
+        theme::solid(ThemeColor::TextSecondary),
+        1,
+        Align::Center,
+    );
+    tag.max_x()
+}
+
+/// The footer placed at `y`: a hairline, then the Chrome line at the left and the process numbers at the right, ending in
+/// the chevron that opens the process list.
+fn footer(ctx: &Ctx, c: &mut Canvas, s: &Session, layout: &CardLayout, y: f64) {
     let view = ctx.view;
+    // A 1 pt line by design: `Canvas::hairline` is 0.5 pt.
+    c.rrect(
+        Rect::new(CARD_INSET, y + FOOTER_GAP, TEXT_W, FOOTER_RULE_H),
+        0.0,
+        Some(theme::solid(ThemeColor::Separator)),
+        None,
+    );
+    let line = y + FOOTER_GAP + FOOTER_RULE_H + FOOTER_PAD;
+    if view.snap.chrome_connected.contains(&s.id) {
+        let numbers = if layout.tail.is_empty() {
+            0.0
+        } else {
+            layout.tail_w + FOOTER_SPACE
+        };
+        c.text(
+            Rect::new(CARD_INSET, line, TEXT_W - numbers, SUB_H),
+            CHROME_LINE,
+            theme::SUB_FONT,
+            theme::solid(ThemeColor::Green),
+            1,
+            Align::Left,
+        );
+    }
     if layout.tail.is_empty() {
         return;
     }
-    // On the baseline of the title's first line.
-    let y = CARD_PAD_Y
-        + ((layout.title_h - layout.title_text_h.min(layout.title_h)) / 2.0).floor()
-        + 1.0;
-    let start = CARD_INSET + TEXT_W - right_column_w(view.snap, &s.id) - layout.tail_w;
+    let start = CARD_INSET + TEXT_W - layout.tail_w;
     let mut x = start;
     for (text, color, w) in &layout.tail {
         c.text(
-            Rect::new(x, y, *w, SUB_H),
+            Rect::new(x, line, *w, SUB_H),
             text,
             theme::SUB_FONT,
             theme::solid(*color),
@@ -331,12 +403,12 @@ fn process_tail(ctx: &Ctx, c: &mut Canvas, s: &Session, layout: &CardLayout) {
         } else {
             "chevron.right"
         },
-        Rect::new(x - 1.0, y + 3.0, 8.0, 9.0),
+        Rect::new(x, line + 3.0, 8.0, 9.0),
         theme::solid(ThemeColor::TextSecondary),
         Weight::Bold,
     );
     c.hit(
-        Rect::new(start - 2.0, y - 2.0, layout.tail_w + 2.0, SUB_H + 4.0),
+        Rect::new(start - 2.0, line - 2.0, layout.tail_w + 2.0, SUB_H + 4.0),
         Target::ToggleProcs(s.id.clone()),
     );
 }
@@ -360,15 +432,15 @@ fn reply_editor(c: &mut Canvas, s: &Session, ctx: &Ctx, y: f64) {
     }
 }
 
-/// The time at the right end of the title line and, while the row is `active` (hovered or keyboard-selected), the quick
-/// button before it: `Trả lời` on a finished row, `Dừng` on a running one. An armed `Dừng` is the red capsule `Dừng?`, in the
-/// time's place, and stays until it lapses; a send in flight or done shows its face on the button whether or not the row is
-/// active. A session outside cmux has the end control there instead, in every state.
-fn right_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool) {
+/// The right end of the title line: the time, replaced while the row is `active` (hovered or keyboard-selected) by the
+/// quick button, `Trả lời` on a finished row and `Dừng` on a running one. An armed `Dừng` is the red capsule `Dừng?` and
+/// stays until it lapses; a send in flight or done shows its face there whether or not the row is active. A session outside
+/// cmux has the end control there instead, in every state.
+fn right_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool, title_top: f64) {
     let (snap, panel, now) = (ctx.view.snap, ctx.view.panel, ctx.view.now);
     let right = CARD_W - CARD_PAD_RIGHT;
     if snap.outside_cmux.contains_key(&s.id) {
-        end_column(ctx, c, s, active);
+        end_column(ctx, c, s, active, title_top);
         return;
     }
     let quick = if s.can_ask_claude() {
@@ -410,16 +482,12 @@ fn right_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool) {
         }
         return;
     }
-    let (time, time_w) = time_text(ctx, s);
-    time_label(c, &time, time_w);
-    let Some((symbol, target)) = quick else {
+    let Some((symbol, target)) = quick.filter(|_| active || slot.is_some()) else {
+        time_label(ctx, c, s, title_top);
         return;
     };
-    if !(active || slot.is_some()) {
-        return;
-    }
     let rect = Rect::new(
-        right - time_w - 6.0 - theme::ROW_BUTTON,
+        right - theme::ROW_BUTTON,
         CARD_PAD_Y,
         theme::ROW_BUTTON,
         theme::ROW_BUTTON,
@@ -438,37 +506,31 @@ fn right_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool) {
     }
 }
 
-/// The time of the title line and its width.
-fn time_text(ctx: &Ctx, s: &Session) -> (String, f64) {
+/// The time, at the right end of the title and on the baseline of its first line, whose top is `title_top`.
+fn time_label(ctx: &Ctx, c: &mut Canvas, s: &Session, title_top: f64) {
     let time = text::elapsed(s.since, ctx.view.now);
     let w = ctx.text_w(&time, &theme::TIME_FONT).ceil();
-    (time, w)
-}
-
-/// Draws `time`, `w` wide, at the right end of the title line.
-fn time_label(c: &mut Canvas, time: &str, w: f64) {
-    c.label(
-        Rect::new(CARD_W - CARD_PAD_RIGHT - w, CARD_PAD_Y, w, TITLE_LINE_H),
-        time,
+    c.text(
+        Rect::new(CARD_W - CARD_PAD_RIGHT - w, title_top + 2.0, w, 13.0),
+        &time,
         theme::TIME_FONT,
         theme::solid(ThemeColor::TextFaint),
+        1,
         Align::Right,
     );
 }
 
-/// The right column of a session outside cmux: the time, with `✕` before it while the row is `active`; the other faces of the
-/// kill control take the time's place.
-fn end_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool) {
-    let (time, time_w) = time_text(ctx, s);
+/// The right column of a session outside cmux: the time, replaced by `✕` while the row is `active` and by the other faces
+/// of the kill control in every state.
+fn end_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool, title_top: f64) {
     let place = proc_row::KillPlace {
         top: CARD_PAD_Y,
-        idle_right: CARD_W - CARD_PAD_RIGHT - time_w - 6.0,
         word: "Tắt?",
         tip: "Tắt session (bấm hai lần)",
         active,
     };
     let key = format!("end:{}", s.id);
-    if !proc_row::kill_faces(ctx, c, (&s.id, &key), place) {
-        time_label(c, &time, time_w);
+    if !proc_row::kill_faces(ctx, c, (&s.id, &key), place) && !active {
+        time_label(ctx, c, s, title_top);
     }
 }

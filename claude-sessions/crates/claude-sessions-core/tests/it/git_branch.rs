@@ -5,6 +5,25 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 #[test]
+fn a_worktree_named_like_its_branch_repeats_it() {
+    let repeats = |branch: Option<&str>, worktree: Option<&str>| {
+        WorkPlace {
+            root: "/r".into(),
+            repo: "r".into(),
+            branch: branch.map(String::from),
+            worktree: worktree.map(String::from),
+        }
+        .worktree_repeats_branch()
+    };
+    assert!(repeats(Some("ui-ux-quality"), Some("ui-ux-quality")));
+    assert!(repeats(Some("bugfix/fix-int-tests"), Some("fix-int-tests")));
+    assert!(repeats(Some("a/b"), Some("a-b")));
+    assert!(!repeats(Some("main"), Some("thu-nghiem")));
+    assert!(!repeats(None, Some("fix-int-tests")));
+    assert!(!repeats(Some("main"), None));
+}
+
+#[test]
 fn git_branch_plain_repo() {
     let d = repo("ref: refs/heads/bugfix/T6IR-31\n");
     assert_eq!(

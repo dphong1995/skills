@@ -17,6 +17,8 @@ pub const GROUP_RADIUS: f64 = 13.0;
 /// The code block of an approval.
 pub const CMD_RADIUS: f64 = 9.0;
 pub const CHIP_RADIUS: f64 = 6.0;
+/// The `wt` tag: at 14 pt tall, a chip's corner would make it nearly a capsule.
+pub const TAG_RADIUS: f64 = 4.0;
 /// A status glyph: a filled circle of this size at x 10.
 pub const ICON: f64 = 20.0;
 /// The `Trả lời` / `Dừng` buttons that appear on a hovered row.
@@ -76,8 +78,10 @@ pub const PR_FONT: FontSpec = font(11.5, Weight::Semibold);
 /// The title of a PR in the inset list.
 pub const PR_TITLE_FONT: FontSpec = font(12.0, Weight::Regular);
 pub const BUTTON_FONT: FontSpec = font(12.0, Weight::Medium);
-/// The folder line, and the state word at its start.
+/// The place line, and the state word at its start.
 pub const SUB_EM_FONT: FontSpec = font(11.5, Weight::Medium);
+/// The `wt` tag of the place line.
+pub const TAG_FONT: FontSpec = font(10.0, Weight::Regular);
 /// `Dừng?` on the armed stop button.
 pub const DANGER_FONT: FontSpec = font(11.0, Weight::Semibold);
 /// The shortcut letter inside a button.

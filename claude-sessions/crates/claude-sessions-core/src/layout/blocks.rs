@@ -24,7 +24,7 @@ pub const CARD_PAD_Y: f64 = 10.0;
 /// The 20 pt status icon sits at x 10 and 10 pt before the text: all card text starts here.
 pub const CARD_INSET: f64 = 40.0;
 pub const CARD_PAD_RIGHT: f64 = 12.0;
-/// Time label and the `Trả lời` / `Dừng` button beside it, on a card without the end control.
+/// Time label, or the `Trả lời` / `Dừng` button in its place, on a card without the end control.
 pub const RIGHT_COLUMN: f64 = 64.0;
 /// The right column of a card outside cmux: wide enough for `Không tắt được`, the widest face of its end control.
 pub const END_COLUMN: f64 = 96.0;
@@ -33,10 +33,20 @@ pub const TEXT_W: f64 = CARD_W - CARD_INSET - CARD_PAD_RIGHT;
 pub const SECTION_TITLE_H: f64 = 28.0;
 /// The title line; a title of two lines is taller.
 pub const TITLE_LINE_H: f64 = 20.0;
+/// Space around the measured title, half above and half under it, so a title of one line and of two sit alike.
+const TITLE_PAD: f64 = 4.0;
 pub const SUB_H: f64 = 15.0;
-/// One `Todo` / activity line including the 7 pt above it.
-pub const LINE_ROW_H: f64 = 22.0;
-/// Space between the folder line and the first block under it.
+/// Space between the title and the place line under it.
+pub const PLACE_GAP: f64 = 2.0;
+/// Space above the `Todo` line and above the activity line.
+pub const TODO_GAP: f64 = 8.0;
+pub const ACTIVITY_GAP: f64 = 4.0;
+/// The footer of a card: space above its hairline, the hairline, space under it, then one line.
+pub const FOOTER_GAP: f64 = 9.0;
+pub const FOOTER_RULE_H: f64 = 1.0;
+pub const FOOTER_PAD: f64 = 7.0;
+pub const FOOTER_H: f64 = FOOTER_GAP + FOOTER_RULE_H + FOOTER_PAD + SUB_H;
+/// Space between the place line and the first block under it.
 pub const BODY_GAP: f64 = 9.0;
 pub const REPLY_GAP: f64 = BODY_GAP;
 pub const CMD_MARGIN: f64 = BODY_GAP;
@@ -235,10 +245,9 @@ pub fn section_title_height() -> f64 {
     SECTION_TITLE_H
 }
 
-/// The head of a card: title (at most 2 lines), the folder line, then the Chrome line when `chrome`. `title_h` is the
-/// title height, one line at least.
-pub fn head_height(title_h: f64, chrome: bool) -> f64 {
-    CARD_PAD_Y + title_h + SUB_H + if chrome { SUB_H } else { 0.0 }
+/// The head of a card: title (at most 2 lines) and the place line. `title_h` is the title height, one line at least.
+pub fn head_height(title_h: f64) -> f64 {
+    CARD_PAD_Y + title_h + PLACE_GAP + SUB_H
 }
 
 pub fn command_box_height(lines: usize) -> f64 {
@@ -416,14 +425,16 @@ pub enum Block {
     Reply,
     Todo,
     Activity,
-    /// The open process list of a live card: a row per command group, then `Claude và MCP`.
-    Procs,
     /// The inset list of every PR of `Session::prs`.
     Prs,
     /// The ticket buttons and the menu count.
     Chips,
     LinkList,
     Editor,
+    /// The hairline, then the Chrome line and the process numbers; only with one of them.
+    Footer,
+    /// The open process list of a live card, under the footer: a row per command group, then `Claude và MCP`.
+    Procs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -441,12 +452,11 @@ pub struct CardLayout {
     pub title_h: f64,
     /// The height the title measures at `title_w`, before the one-line minimum.
     pub title_text_h: f64,
-    /// Where the title may wrap: the text column less the right column, the process tail with its gap and the new-mark
-    /// sparkle.
+    /// Where the title may wrap: the text column less the right column and the new-mark sparkle.
     pub title_w: f64,
-    /// The width of the process tail at the right end of the first title line; 0 without one.
+    /// The width of the process numbers at the right end of the footer; 0 without any.
     pub tail_w: f64,
-    /// The parts of that tail as `(text, colour, width)`; `SUFFIX_GAP` follows each.
+    /// The parts of those numbers as `(text, colour, width)`; `SUFFIX_GAP` follows each.
     pub tail: Vec<(String, ThemeColor, f64)>,
     /// What `Block::Approval` shows, when the card has one.
     pub approval: Option<ApprovalLook>,
@@ -459,15 +469,13 @@ impl CardLayout {
     }
 }
 
-/// Space between the title and the process tail.
-const TAIL_GAP: f64 = 8.0;
-/// Space after each part of the process tail, and the chevron at its end.
-pub const SUFFIX_GAP: f64 = 4.0;
+/// Space after each part of the process numbers, and the chevron at their end.
+pub const SUFFIX_GAP: f64 = 6.0;
 const SUFFIX_CHEVRON_W: f64 = 8.0;
 
-/// The quiet process tail of a live card's title line, as `(text, colour)` parts: `:5173 :8080` (`:5173 +2` from three
-/// ports on, `2 lệnh nền` without ports), `· 2,6 GB` from `HEAVY_BYTES`, `· CPU cao`; only the parts after the first
-/// start with `· `. Empty when the session has nothing worth showing.
+/// The quiet process numbers of a live card's footer, as `(text, colour)` parts: `:5173 :8080` (`:5173 +2` from three
+/// ports on, `2 lệnh nền` without ports), `2,6 GB` from `HEAVY_BYTES`, `CPU cao`. Empty when the session has nothing
+/// worth showing.
 pub fn procs_suffix(p: &SessionProcs) -> Vec<(String, ThemeColor)> {
     if !p.has_suffix() {
         return Vec::new();
@@ -497,13 +505,10 @@ pub fn procs_suffix(p: &SessionProcs) -> Vec<(String, ThemeColor)> {
     if p.cpu_high() {
         parts.push(("CPU cao".to_string(), ThemeColor::Red));
     }
-    for (text, _) in parts.iter_mut().skip(1) {
-        text.insert_str(0, "· ");
-    }
     parts
 }
 
-/// The parts of the process tail with their widths, and the width of the whole tail, chevron included; 0 without one.
+/// The parts of the process numbers with their widths, and the width of them all, chevron included; 0 without one.
 fn measured_tail(
     p: Option<&SessionProcs>,
     m: &dyn TextMeasure,
@@ -553,11 +558,9 @@ fn card_layout_with(
 ) -> CardLayout {
     let new = snap.unseen.get(&s.id).is_some_and(|n| n.claude);
     let (tail, tail_w) = measured_tail(snap.procs.get(&s.id), m);
-    let tail_room = if tail_w > 0.0 { tail_w + TAIL_GAP } else { 0.0 };
-    let title_w =
-        TEXT_W - right_column_w(snap, &s.id) - tail_room - if new { SPARKLE_W } else { 0.0 };
+    let title_w = TEXT_W - right_column_w(snap, &s.id) - if new { SPARKLE_W } else { 0.0 };
     let title_text_h = m.measure(s.title(), &TITLE_FONT, title_w.max(40.0), 2).h;
-    let title_h = title_text_h.max(TITLE_LINE_H);
+    let title_h = (title_text_h + TITLE_PAD).max(TITLE_LINE_H);
 
     let mut blocks = Vec::new();
     let mut approval = None;
@@ -566,10 +569,7 @@ fn card_layout_with(
         blocks.push(Placed { block, y, h });
         y += h;
     };
-    place(
-        Block::Head,
-        head_height(title_h, snap.chrome_connected.contains(&s.id)),
-    );
+    place(Block::Head, head_height(title_h));
     let editing = panel.editing.as_ref().filter(|e| e.id == s.id);
     if let Some(q) = &s.question {
         place(
@@ -606,17 +606,10 @@ fn card_layout_with(
         );
     }
     if s.todo.is_some() {
-        place(Block::Todo, LINE_ROW_H);
+        place(Block::Todo, TODO_GAP + SUB_H);
     }
     if s.activity.is_some() {
-        place(Block::Activity, LINE_ROW_H);
-    }
-    if let Some(p) = snap
-        .procs
-        .get(&s.id)
-        .filter(|p| p.has_suffix() && panel.open_procs.contains(&s.id))
-    {
-        place(Block::Procs, procs_height(p.row_count()));
+        place(Block::Activity, ACTIVITY_GAP + SUB_H);
     }
     if !s.prs.is_empty() {
         let g = pr_groups(s, snap);
@@ -631,6 +624,16 @@ fn card_layout_with(
     }
     if editing.is_some_and(|e| e.kind == EditKind::Reply) {
         place(Block::Editor, editor_height());
+    }
+    if snap.chrome_connected.contains(&s.id) || !tail.is_empty() {
+        place(Block::Footer, FOOTER_H);
+    }
+    if let Some(p) = snap
+        .procs
+        .get(&s.id)
+        .filter(|p| p.has_suffix() && panel.open_procs.contains(&s.id))
+    {
+        place(Block::Procs, procs_height(p.row_count()));
     }
     CardLayout {
         height: y + CARD_PAD_Y,

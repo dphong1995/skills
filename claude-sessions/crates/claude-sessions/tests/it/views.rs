@@ -1489,7 +1489,7 @@ fn live_suffix_text() {
     );
     assert_eq!(suffix(&bare), ["2 lệnh nền"]);
     let heavy = session_procs("a", vec![command("a:1", "tsc", &[], 100)], 2600);
-    assert_eq!(suffix(&heavy), ["1 lệnh nền", "· 2,6 GB"]);
+    assert_eq!(suffix(&heavy), ["1 lệnh nền", "2,6 GB"]);
     let only_heavy = session_procs("a", vec![], 2600);
     assert_eq!(suffix(&only_heavy), ["2,5 GB"]);
     assert!(suffix(&session_procs("a", vec![], 400)).is_empty());
@@ -1499,7 +1499,7 @@ fn live_suffix_text() {
         layout::procs_suffix(&hot)
             .last()
             .map(|(t, c)| (t.as_str(), *c)),
-        Some(("· CPU cao", ThemeColor::Red))
+        Some(("CPU cao", ThemeColor::Red))
     );
 
     // Drawn: the parts, a chevron, and one hit that opens the list.
@@ -1508,10 +1508,10 @@ fn live_suffix_text() {
     let mut panel = open();
     let shut = render(&snap, &panel);
     let node = card(&shut.scene, "a").clone();
-    assert!(texts(&node).contains(&"1 lệnh nền") && texts(&node).contains(&"· 2,6 GB"));
+    assert!(texts(&node).contains(&"1 lệnh nền") && texts(&node).contains(&"2,6 GB"));
     assert!(symbols(&node).contains(&"chevron.right"));
     assert!(targets(&shut, &node).contains(&Target::ToggleProcs("a".into())));
-    let (_, color) = text_cmd(&node, "· 2,6 GB").unwrap();
+    let (_, color) = text_cmd(&node, "2,6 GB").unwrap();
     assert_eq!(color.token, ThemeColor::Orange);
     panel.open_procs.insert("a".into());
     let opened = render(&snap, &panel);
@@ -2033,6 +2033,7 @@ fn every_block_takes_the_height_the_size_model_gives_it() {
                 Block::Editor => editor_height(),
                 Block::SentLine => layout::sent_line_height(),
                 Block::Procs => layout::procs_height(snap.procs[&s.id].row_count()),
+                Block::Footer => layout::FOOTER_H,
                 Block::Head | Block::Todo | Block::Activity => p.h,
             };
             assert_eq!(p.h, want, "{} {:?}", s.id, p.block);
@@ -5035,16 +5036,87 @@ fn outside_card_keeps_its_height() {
 
 const CHROME_LINE_TEXT: &str = "✓ Phiên này đang dùng Chrome";
 
+/// The top of the footer's line of text.
+fn footer_line(l: &layout::CardLayout) -> f64 {
+    l.find(Block::Footer).expect("a footer").y
+        + layout::FOOTER_GAP
+        + layout::FOOTER_RULE_H
+        + layout::FOOTER_PAD
+}
+
+/// The hairline of the footer, when the node draws one.
+fn footer_rule(node: &Node) -> Option<GRect> {
+    node.cmds.iter().find_map(|c| match c {
+        DrawCmd::RoundedRect { rect, .. } if rect.h == layout::FOOTER_RULE_H => Some(*rect),
+        _ => None,
+    })
+}
+
 #[test]
-fn a_connected_session_has_a_green_line_under_its_folder_line() {
+fn the_process_numbers_hit_covers_them_and_the_chevron() {
+    let mut snap = snapshot(vec![finished("a")]);
+    snap.procs.insert("a".into(), tail_procs("a"));
+    snap.chrome_connected.insert("a".to_string());
+    let built = render(&snap, &open());
+    let node = card(&built.scene, "a");
+    let (hit, _) = hits_of(&built, node)
+        .into_iter()
+        .find(|(_, t)| matches!(t, Target::ToggleProcs(_)))
+        .expect("a hit on the numbers");
+    let chevron = node
+        .cmds
+        .iter()
+        .find_map(|c| match c {
+            DrawCmd::Symbol { name, rect, .. } if name == "chevron.right" => Some(*rect),
+            _ => None,
+        })
+        .expect("a chevron");
+    let parts = TAIL.map(|part| *text_cmd(node, part).unwrap_or_else(|| panic!("{part}")).0);
+    for r in parts.into_iter().chain([chevron]) {
+        assert!(
+            hit.x <= r.x
+                && r.x + r.w <= hit.x + hit.w
+                && hit.y <= r.y
+                && r.y + r.h <= hit.y + hit.h,
+            "{r:?} outside {hit:?}"
+        );
+    }
+    let l = card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure);
+    let footer = l.find(Block::Footer).expect("a footer");
+    let rule = footer_rule(node).expect("a hairline");
+    // Under the hairline; the hit's 2 pt slop may reach into the card's bottom padding.
+    assert!(hit.y >= rule.y + rule.h, "{hit:?}");
+    assert!(hit.y + hit.h <= footer.y + footer.h + 2.0, "{hit:?}");
+    assert!(
+        hit.x >= layout::CARD_INSET && hit.x + hit.w <= layout::CARD_W,
+        "{hit:?}"
+    );
+}
+
+#[test]
+fn a_connected_session_has_a_green_line_in_its_footer() {
     let mut snap = snapshot(vec![finished("a"), finished("b")]);
     snap.chrome_connected.insert("a".to_string());
     let scene = render(&snap, &open()).scene;
-    let (folder, _) = text_cmd(card(&scene, "a"), &card::subtitle(&snap.sessions[0])).unwrap();
-    let (rect, color) = text_cmd(card(&scene, "a"), CHROME_LINE_TEXT).unwrap();
+    let l = card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure);
+    let node = card(&scene, "a");
+    let (rect, color) = text_cmd(node, CHROME_LINE_TEXT).unwrap();
     assert_eq!(*color, theme::solid(ThemeColor::Green));
-    assert_eq!(rect.y, folder.y + layout::SUB_H);
-    assert!(!texts(card(&scene, "b")).contains(&CHROME_LINE_TEXT));
+    assert_eq!((rect.x, rect.y), (layout::CARD_INSET, footer_line(&l)));
+    assert!(node.cmds.iter().any(|c| matches!(c,
+        DrawCmd::Text { text, font, .. } if text == CHROME_LINE_TEXT && *font == theme::SUB_FONT)));
+    let rule = footer_rule(node).expect("a hairline");
+    assert_eq!(
+        (rule.x, rule.w, rule.y),
+        (
+            layout::CARD_INSET,
+            layout::CARD_W - layout::CARD_PAD_RIGHT - layout::CARD_INSET,
+            l.find(Block::Footer).unwrap().y + layout::FOOTER_GAP
+        )
+    );
+    let other = card(&scene, "b");
+    assert!(!texts(other).contains(&CHROME_LINE_TEXT));
+    assert_eq!(footer_rule(other), None);
 }
 
 #[test]
@@ -5077,11 +5149,11 @@ fn a_long_folder_line_is_cut_and_nothing_overlaps() {
     let node = card(&scene, "a");
 
     let full = |t: &str| t.chars().count() as f64 * 7.0;
-    for part in [label.as_str(), ":5173 :8080", "· 2,6 GB", CHROME_LINE_TEXT] {
+    for part in [label.as_str(), ":5173 :8080", "2,6 GB", CHROME_LINE_TEXT] {
         let (rect, _) = text_cmd(node, part).unwrap_or_else(|| panic!("{part}"));
         assert!(rect.w >= full(part), "{part}: {rect:?}");
     }
-    let rest = format!("· {}", card::subtitle(&snap.sessions[0]));
+    let rest = format!("· {}", card::place_text(&snap.sessions[0]));
     let (folder, _) = text_cmd(node, &rest).unwrap();
     assert!(folder.w < full(&rest), "{folder:?}");
 
@@ -5117,15 +5189,15 @@ fn tail_procs(id: &str) -> SessionProcs {
     p
 }
 
-const TAIL: [&str; 3] = [":5173 :8080", "· 2,6 GB", "· CPU cao"];
+const TAIL: [&str; 3] = [":5173 :8080", "2,6 GB", "CPU cao"];
 
 fn apart(a: &claude_sessions_core::scene::Rect, b: &claude_sessions_core::scene::Rect) -> bool {
     a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
 }
 
-/// No two texts, buttons, capsules or symbols of `node` overlap, but for a button's own glyph or label (inside it and
-/// centred on it); the tail with its chevron and the title are all there.
-fn assert_card_is_clear(node: &Node, title: &str, case: &str) {
+/// No two texts, buttons, capsules, tags, hairlines or symbols of `node` overlap, but for a button's or tag's own glyph
+/// or label (inside it and centred on it); the title is there, and each part of the numbers once when `numbers`.
+fn assert_card_is_clear(node: &Node, title: &str, numbers: bool, case: &str) {
     let items: Vec<(String, claude_sessions_core::scene::Rect)> = node
         .cmds
         .iter()
@@ -5133,18 +5205,26 @@ fn assert_card_is_clear(node: &Node, title: &str, case: &str) {
             DrawCmd::Text { rect, text, .. } => Some((text.clone(), *rect)),
             DrawCmd::Rich { rect, runs, .. } => Some((runs[0].text.clone(), *rect)),
             DrawCmd::Symbol { name, rect, .. } => Some((name.clone(), *rect)),
-            DrawCmd::RoundedRect { rect, .. } if rect.h == theme::ROW_BUTTON => {
+            DrawCmd::RoundedRect { rect, .. }
+                if rect.h == theme::ROW_BUTTON || rect.h == card::TAG_H =>
+            {
                 Some(("button".to_string(), *rect))
+            }
+            DrawCmd::RoundedRect { rect, .. } if rect.h == layout::FOOTER_RULE_H => {
+                Some(("rule".to_string(), *rect))
             }
             _ => None,
         })
         .collect();
-    let ours = items.iter().filter(|(name, rect)| {
-        name == title
-            || TAIL.contains(&name.as_str())
-            || (name == "chevron.right" && rect.y < layout::CARD_PAD_Y + layout::TITLE_LINE_H)
-    });
-    assert_eq!(ours.count(), TAIL.len() + 2, "{case}: {items:?}");
+    assert_eq!(
+        items.iter().filter(|(name, _)| name == title).count(),
+        1,
+        "{case}: {items:?}"
+    );
+    for part in TAIL {
+        let found = items.iter().filter(|(name, _)| name == part).count();
+        assert_eq!(found, usize::from(numbers), "{case}: {part} in {items:?}");
+    }
     let own = |button: &(String, claude_sessions_core::scene::Rect),
                inner: &(String, claude_sessions_core::scene::Rect)| {
         let (b, i) = (&button.1, &inner.1);
@@ -5168,7 +5248,10 @@ fn assert_card_is_clear(node: &Node, title: &str, case: &str) {
 }
 
 #[test]
-fn the_tail_sits_on_the_title_line_and_nothing_overlaps() {
+fn the_numbers_sit_in_the_footer_and_nothing_overlaps() {
+    // Real font widths: the kill faces must fit the column the title leaves them.
+    let measure = claude_sessions_macos::text::CoreTextMeasure;
+    let clock = |_: SystemTime| "14:30".to_string();
     let long_title = "Thêm bộ lọc theo site cho dashboard ".repeat(4);
     for title in ["Ngắn", long_title.as_str()] {
         let mut done = finished("a");
@@ -5177,87 +5260,152 @@ fn the_tail_sits_on_the_title_line_and_nothing_overlaps() {
         running.ai_title = Some(title.into());
         let mut long_names = placed(Some(&"b".repeat(80)));
         long_names.ai_title = Some(title.into());
+        let mut tagged = placed(Some("fix-int-tests"));
+        tagged.ai_title = Some(title.into());
+        tagged.agents = vec!["explore: tìm".into()];
 
-        let with_procs = |s: Session| {
-            let mut snap = snapshot(vec![s]);
-            snap.procs.insert("a".into(), tail_procs("a"));
-            snap
+        let armed = || {
+            let mut p = hovered("a");
+            p.stop_armed.insert(
+                "a".into(),
+                SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_001),
+            );
+            p
         };
-        let mut armed = hovered("a");
-        armed.stop_armed.insert(
-            "a".into(),
-            SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_001),
-        );
-        let mut outside = with_procs(done.clone());
-        outside.outside_cmux.insert("a".into(), (10, 1));
-        // The widest times: the quick button sits furthest from the right end.
+        let kill_armed = || {
+            let mut p = hovered("a");
+            p.kill_armed.insert("end:a".into(), now());
+            p
+        };
+        // The widest times.
         let aged = |s: &Session, secs: u64| {
             let mut s = s.clone();
             s.since = Some(now() - Duration::from_secs(secs));
-            with_procs(s)
+            s
         };
+        let outside = |send: Option<SendState>| {
+            let mut snap = snapshot(vec![done.clone()]);
+            snap.outside_cmux.insert("a".into(), (10, 1));
+            if let Some(state) = send {
+                snap.sends.insert(kill_key("a", "end:a"), (state, now()));
+            }
+            snap
+        };
+        let one = |s: &Session| snapshot(vec![s.clone()]);
         let (reply, stop) = (Some("arrowshape.turn.up.left"), Some("stop.fill"));
 
-        for (case, snap, panel, control) in [
-            ("long names", with_procs(long_names), hovered("a"), None),
-            ("idle", with_procs(done.clone()), open(), None),
+        for (case, base, panel, control) in [
+            ("long names", one(&long_names), hovered("a"), None),
+            ("wt tag", one(&tagged), hovered("a"), None),
+            ("idle", one(&done), open(), None),
+            ("Trả lời", one(&done), hovered("a"), reply),
+            ("Dừng", one(&running), hovered("a"), stop),
+            ("Dừng?", one(&running), armed(), Some("Dừng?")),
+            ("✕", outside(None), hovered("a"), Some("xmark")),
+            ("Tắt?", outside(None), kill_armed(), Some("Tắt?")),
             (
-                "Trả lời",
-                with_procs(done.clone()),
-                hovered("a"),
-                Some("arrowshape.turn.up.left"),
+                "Đang tắt…",
+                outside(Some(SendState::Sending)),
+                open(),
+                Some("Đang tắt…"),
             ),
             (
-                "Dừng",
-                with_procs(running.clone()),
-                hovered("a"),
-                Some("stop.fill"),
+                "Không tắt được",
+                outside(Some(SendState::Failed)),
+                open(),
+                Some("Không tắt được"),
             ),
-            ("Dừng?", with_procs(running.clone()), armed, Some("Dừng?")),
-            ("✕", outside, hovered("a"), Some("xmark")),
-            ("99h59", aged(&done, 100 * 3600 - 1), hovered("a"), reply),
-            ("100h", aged(&done, 100 * 3600 + 300), hovered("a"), reply),
+            (
+                "99h59",
+                one(&aged(&done, 100 * 3600 - 1)),
+                hovered("a"),
+                reply,
+            ),
             (
                 "1000h",
-                aged(&running, 1000 * 3600 + 300),
+                one(&aged(&running, 1000 * 3600 + 300)),
                 hovered("a"),
                 stop,
             ),
         ] {
-            let case = format!("{case}, {title}");
-            let built = render(&snap, &panel);
-            let node = card(&built.scene, "a");
-            if let Some(c) = control {
-                assert!(
-                    texts(node).contains(&c) || symbols(node).contains(&c),
-                    "{case}: no {c}"
+            for (chrome, numbers, list) in [
+                (false, false, false),
+                (true, false, false),
+                (false, true, false),
+                (true, true, false),
+                (false, true, true),
+                (true, true, true),
+            ] {
+                let case = format!("{case}, {title}, {chrome} {numbers} {list}");
+                let mut snap = base.clone();
+                if chrome {
+                    snap.chrome_connected.insert("a".into());
+                }
+                if numbers {
+                    snap.procs.insert("a".into(), tail_procs("a"));
+                }
+                let mut panel = panel.clone();
+                if list {
+                    panel.open_procs.insert("a".into());
+                }
+                let built = build(&View {
+                    snap: &snap,
+                    panel: &panel,
+                    measure: &measure,
+                    now: now(),
+                    clock: &clock,
+                });
+                let node = card(&built.scene, "a");
+                let s = &snap.sessions[0];
+                let l = card_layout(s, &snap, &panel, &measure);
+                assert_eq!(node.frame.h, l.height, "{case}");
+                if let Some(c) = control {
+                    assert!(
+                        texts(node).contains(&c) || symbols(node).contains(&c),
+                        "{case}: no {c}"
+                    );
+                }
+                assert_card_is_clear(node, s.title(), numbers, &case);
+                assert_eq!(footer_rule(node).is_some(), chrome || numbers, "{case}");
+                assert_eq!(texts(node).contains(&CHROME_LINE_TEXT), chrome, "{case}");
+                assert_eq!(
+                    targets(&built, node).contains(&Target::ToggleProcs("a".into())),
+                    numbers,
+                    "{case}"
                 );
+                if !numbers {
+                    continue;
+                }
+                let line = footer_line(&l);
+                for part in TAIL {
+                    let (rect, _) =
+                        text_cmd(node, part).unwrap_or_else(|| panic!("{case}: {part}"));
+                    let full = measure.measure(part, &theme::SUB_FONT, 1000.0, 1).w;
+                    assert!(rect.w >= full, "{case}: {part}");
+                    assert_eq!(rect.y, line, "{case}: {part}");
+                }
+                // The chevron ends the line at the right edge.
+                let chevron = if list {
+                    "chevron.down"
+                } else {
+                    "chevron.right"
+                };
+                let end = node.cmds.iter().find_map(|c| match c {
+                    DrawCmd::Symbol { name, rect, .. }
+                        if name == chevron && rect.y > line && rect.y < line + layout::SUB_H =>
+                    {
+                        Some(rect.x + rect.w)
+                    }
+                    _ => None,
+                });
+                assert_eq!(end, Some(layout::CARD_W - layout::CARD_PAD_RIGHT), "{case}");
             }
-            assert_card_is_clear(node, snap.sessions[0].title(), &case);
-            let title_y = text_rect(node, snap.sessions[0].title()).y;
-            for part in TAIL {
-                let (rect, _) = text_cmd(node, part).unwrap_or_else(|| panic!("{case}: {part}"));
-                assert!(
-                    rect.w >= part.chars().count() as f64 * 7.0,
-                    "{case}: {part}"
-                );
-                assert!(
-                    rect.y - title_y <= 2.0,
-                    "{case}: {rect:?} is not on the first line"
-                );
-                assert!(
-                    rect.x + rect.w
-                        <= layout::CARD_INSET + layout::TEXT_W - layout::right_column_w(&snap, "a"),
-                    "{case}: {rect:?} is in the right column"
-                );
-            }
-            assert!(targets(&built, node).contains(&Target::ToggleProcs("a".into())));
         }
     }
 }
 
 #[test]
-fn a_tail_that_wraps_the_title_grows_the_card() {
+fn process_numbers_never_wrap_the_title() {
     let mut snap = snapshot(vec![finished("a")]);
     let free = layout::card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure).title_w;
     let title = "a".repeat((free / 7.0).floor() as usize);
@@ -5265,8 +5413,8 @@ fn a_tail_that_wraps_the_title_grows_the_card() {
     let plain = layout::card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure);
     snap.procs.insert("a".into(), tail_procs("a"));
     let tailed = layout::card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure);
-    assert_eq!((plain.title_text_h, tailed.title_text_h), (16.0, 32.0));
-    assert_eq!(tailed.height - plain.height, tailed.title_h - plain.title_h);
+    assert_eq!((plain.title_text_h, tailed.title_text_h), (16.0, 16.0));
+    assert_eq!(tailed.height - plain.height, layout::FOOTER_H);
     let built = render(&snap, &open());
     let node = card(&built.scene, "a");
     let rect = text_rect(node, &title);
@@ -5290,8 +5438,7 @@ fn a_cut_folder_line_shows_the_whole_place_on_hover() {
     for len in 1..100 {
         let mut s = placed(Some(&"b".repeat(len)));
         s.agents = vec!["explore: tìm".into()];
-        let line = card::subtitle(&s);
-        let place = line.strip_suffix(" · 1 agent").unwrap().to_string();
+        let line = card::place_text(&s);
         let snap = snapshot(vec![s]);
         let built = render(&snap, &open());
         let node = card(&built.scene, "a");
@@ -5302,7 +5449,7 @@ fn a_cut_folder_line_shows_the_whole_place_on_hover() {
             .to_string();
         let (rect, _) = text_cmd(node, &drawn).unwrap();
         let is_cut = drawn.chars().count() as f64 * 7.0 > rect.w;
-        let found = node.tips.iter().find(|t| t.text == place);
+        let found = node.tips.iter().find(|t| t.text == line);
         assert_eq!(found.is_some(), is_cut, "{len}: {:?}", node.tips);
         if is_cut {
             cut += 1;
@@ -5318,26 +5465,39 @@ fn a_cut_folder_line_shows_the_whole_place_on_hover() {
 }
 
 #[test]
-fn a_state_word_that_fills_the_line_shows_the_whole_place_on_hover() {
-    let mut s = placed(Some("main"));
-    s.status = "waiting".into();
-    s.waiting_for = Some("permission prompt".into());
-    s.pending = Some(PendingState::One(Pending {
-        tool_id: "t1".into(),
-        tool: "m".repeat(100),
-        text: "{}".into(),
-    }));
-    let label = layout::state_label(&s);
-    let line = card::subtitle(&s);
-    let snap = snapshot(vec![s]);
-    let built = render(&snap, &open());
-    let node = card(&built.scene, "a");
-    let (word, _) = text_cmd(node, &label).unwrap();
-    assert_eq!(word.w, layout::TEXT_W, "{label}");
-    let tip = node.tips.iter().find(|t| t.text == line);
-    assert_eq!(tip.map(|t| t.rect), Some(*word), "{:?}", node.tips);
-    // AppKit reads a zero width as no limit.
-    assert!(!texts(node).iter().any(|t| t.ends_with(&line)));
+fn a_full_state_word_leaves_no_overlap() {
+    // `tagged`: the worktree repeats the branch, so a `wt` tag and the agent count also want room.
+    for tagged in [false, true] {
+        let mut s = placed(Some(if tagged { "fix-int-tests" } else { "main" }));
+        s.status = "waiting".into();
+        s.waiting_for = Some("permission prompt".into());
+        s.pending = Some(PendingState::One(Pending {
+            tool_id: "t1".into(),
+            tool: "m".repeat(100),
+            text: "{}".into(),
+        }));
+        s.agents = vec!["explore: tìm".into()];
+        let label = layout::state_label(&s);
+        let place = if tagged {
+            "talo6-dct-backend · fix-int-tests (wt:fix-int-tests)"
+        } else {
+            "talo6-dct-backend · main (wt:fix-int-tests)"
+        };
+        let snap = snapshot(vec![s]);
+        let built = render(&snap, &open());
+        let node = card(&built.scene, "a");
+        let (word, _) = text_cmd(node, &label).unwrap();
+        assert_eq!(word.w, layout::TEXT_W, "{label}");
+        let tip = node.tips.iter().find(|t| t.text == place);
+        assert_eq!(tip.map(|t| t.rect), Some(*word), "{:?}", node.tips);
+        // AppKit reads a zero width as no limit: nothing else is drawn on the line.
+        let on_line: Vec<_> = node
+            .cmds
+            .iter()
+            .filter(|c| matches!(c, DrawCmd::Text { rect, .. } if rect.y >= word.y && rect.y < word.y + word.h))
+            .collect();
+        assert_eq!(on_line.len(), 1, "{on_line:?}");
+    }
 }
 
 fn placed(branch: Option<&str>) -> Session {
@@ -5352,20 +5512,293 @@ fn placed(branch: Option<&str>) -> Session {
     s
 }
 
+/// The `wt` tag of the node, when it draws one.
+fn wt_tag(node: &Node) -> Option<(GRect, ThemeColor)> {
+    let (text, color) = text_cmd(node, "wt")?;
+    assert_eq!(*color, theme::solid(ThemeColor::TextSecondary));
+    node.cmds.iter().find_map(|c| match c {
+        DrawCmd::RoundedRect {
+            rect,
+            fill: Some(f),
+            ..
+        } if rect.x == text.x && rect.w == text.w => Some((*rect, f.token)),
+        _ => None,
+    })
+}
+
 #[test]
-fn subtitle_names_the_worktree() {
+fn a_worktree_named_like_its_branch_is_a_wt_tag() {
+    let mut s = placed(Some("bugfix/fix-int-tests"));
+    s.agents = vec!["explore: tìm".into()];
     assert_eq!(
-        card::subtitle(&placed(Some("bugfix/fix-int-tests"))),
-        "talo6-dct-backend · bugfix/fix-int-tests (wt:fix-int-tests)"
+        card::place_text(&s),
+        "talo6-dct-backend · bugfix/fix-int-tests"
+    );
+    let snap = snapshot(vec![s]);
+    let built = render(&snap, &open());
+    let node = card(&built.scene, "a");
+    let (place, _) = text_cmd(node, "talo6-dct-backend · bugfix/fix-int-tests").unwrap();
+    let (tag, fill) = wt_tag(node).expect("a tag");
+    assert_eq!(fill, ThemeColor::Fill);
+    assert_eq!(tag.x, place.x + place.w + 6.0);
+    // Centred on the line, whose 15 pt cannot centre 14 pt exactly.
+    assert!((mid_y(tag) - mid_y(*place)).abs() <= 0.5);
+    let (agents, _) = text_cmd(node, " · 1 agent").unwrap();
+    assert_eq!(agents.x, tag.x + tag.w);
+    // The tooltip names the worktree, over the place and the tag, clear of the agents' one.
+    let tip = node
+        .tips
+        .iter()
+        .find(|t| t.text == "talo6-dct-backend · bugfix/fix-int-tests (wt:fix-int-tests)")
+        .unwrap_or_else(|| panic!("{:?}", node.tips));
+    assert_eq!(
+        (tip.rect.x, tip.rect.x + tip.rect.w),
+        (place.x, tag.x + tag.w)
+    );
+    assert!(
+        node.tips
+            .iter()
+            .any(|t| t.text == "explore: tìm" && apart(&t.rect, &tip.rect))
     );
 }
 
 #[test]
-fn subtitle_without_a_branch_keeps_the_worktree() {
+fn a_worktree_named_unlike_its_branch_is_spelled_out() {
+    let s = placed(Some("main"));
+    let line = "talo6-dct-backend · main (wt:fix-int-tests)";
+    assert_eq!(card::place_text(&s), line);
+    let snap = snapshot(vec![s]);
+    let built = render(&snap, &open());
+    let node = card(&built.scene, "a");
+    assert!(text_cmd(node, line).is_some());
+    assert!(!texts(node).contains(&"wt"));
+}
+
+#[test]
+fn the_place_without_a_branch_keeps_the_worktree() {
     assert_eq!(
-        card::subtitle(&placed(None)),
+        card::place_text(&placed(None)),
         "talo6-dct-backend (wt:fix-int-tests)"
     );
+}
+
+#[test]
+fn the_place_is_cut_before_the_tag_and_the_agents() {
+    let branch = format!("{}/fix-int-tests", "b".repeat(80));
+    let mut s = placed(Some(&branch));
+    s.status = "waiting".into();
+    s.waiting_for = Some("input needed".into());
+    s.agents = vec!["explore: tìm".into()];
+    let label = layout::state_label(&s);
+    let rest = format!("· {}", card::place_text(&s));
+    let snap = snapshot(vec![s]);
+    let built = render(&snap, &open());
+    let node = card(&built.scene, "a");
+    let (word, _) = text_cmd(node, &label).unwrap();
+    assert_eq!(word.w, label.chars().count() as f64 * 7.0);
+    let (place, _) = text_cmd(node, &rest).unwrap();
+    assert!(place.w < rest.chars().count() as f64 * 7.0, "{place:?}");
+    let (tag, _) = wt_tag(node).expect("a tag");
+    let (agents, _) = text_cmd(node, " · 1 agent").unwrap();
+    assert_eq!(agents.w, " · 1 agent".chars().count() as f64 * 7.0);
+    assert_eq!(agents.x + agents.w, layout::CARD_INSET + layout::TEXT_W);
+    assert!(place.x + place.w < tag.x && tag.x + tag.w <= agents.x);
+}
+
+#[test]
+fn a_long_state_word_keeps_whichever_of_the_tag_and_the_agents_fits() {
+    let right = layout::CARD_INSET + layout::TEXT_W;
+    // A permission prompt names its tool, so the tool's name sets the width of the state word (7 pt a letter).
+    let case = |chars: usize| {
+        let mut s = approval("a");
+        let asked = placed(Some("fix-int-tests"));
+        (s.branch, s.place) = (asked.branch, asked.place);
+        s.agents = vec!["explore: tìm".into()];
+        let named = |s: &mut Session, name: String| {
+            let Some(PendingState::One(p)) = &mut s.pending else {
+                panic!("one pending approval");
+            };
+            p.tool = name;
+        };
+        named(&mut s, String::new());
+        let bare = layout::state_label(&s).chars().count();
+        named(&mut s, "t".repeat(chars - bare));
+        let label = layout::state_label(&s);
+        assert_eq!(label.chars().count(), chars);
+        let built = render(&snapshot(vec![s]), &open());
+        let node = card(&built.scene, "a").clone();
+        let (word, _) = text_cmd(&node, &label).unwrap();
+        (*word, node)
+    };
+
+    // 54 pt left: the tag (24 pt after 6 pt) fits, the 70 pt agent count does not.
+    let (word, node) = case(62);
+    let (tag, _) = wt_tag(&node).expect("the tag");
+    assert!(
+        tag.x >= word.x + word.w && tag.x + tag.w <= right,
+        "{tag:?}"
+    );
+    assert!(text_cmd(&node, " · 1 agent").is_none());
+
+    // 82 pt left: the agent count fits, the tag no longer does beside it.
+    let (word, node) = case(58);
+    let (agents, _) = text_cmd(&node, " · 1 agent").expect("the agent count");
+    assert!(
+        agents.x >= word.x + word.w && agents.x + agents.w <= right,
+        "{agents:?}"
+    );
+    assert!(wt_tag(&node).is_none());
+}
+
+#[test]
+fn the_title_tooltip_is_the_typed_prompt_or_the_cut_title() {
+    let title_tips = |s: Session| {
+        let title = s.title().to_string();
+        let snap = snapshot(vec![s]);
+        let built = render(&snap, &open());
+        let node = card(&built.scene, "a");
+        let rect = text_rect(node, &title);
+        node.tips
+            .iter()
+            .filter(|t| t.rect == rect)
+            .map(|t| t.text.clone())
+            .collect::<Vec<_>>()
+    };
+    let mut s = finished("a");
+    s.first_prompt = Some("Review lại UI".into());
+    s.first_prompt_tip = Some("/brainstorm-pro review lại UI".into());
+    assert_eq!(title_tips(s.clone()), ["/brainstorm-pro review lại UI"]);
+    s.first_prompt_tip = None;
+    assert!(title_tips(s.clone()).is_empty());
+    let long = "Thêm bộ lọc theo site cho dashboard ".repeat(8);
+    s.first_prompt = Some(long.clone());
+    assert_eq!(title_tips(s.clone()), [long]);
+    // An AI title drops the prompt's tooltip.
+    s.first_prompt_tip = Some("/cook x".into());
+    s.ai_title = Some("Ngắn".into());
+    assert!(title_tips(s).is_empty());
+}
+
+#[test]
+fn the_button_takes_the_place_of_the_time() {
+    let right = layout::CARD_W - layout::CARD_PAD_RIGHT;
+    let aged = |mut s: Session| {
+        s.since = Some(now() - Duration::from_secs(2 * 3600));
+        s
+    };
+    let mut ask = question("a");
+    ask.status = "waiting".into();
+    for (s, button) in [
+        (aged(finished("a")), true),
+        (aged(busy("a")), true),
+        (aged(ask), false),
+        (aged(approval("a")), false),
+    ] {
+        let snap = snapshot(vec![s]);
+        let rest = render(&snap, &open());
+        let rest = card(&rest.scene, "a");
+        assert!(time_cmd(rest).is_some(), "the time at rest");
+        let mut keyboard = open();
+        keyboard.keyboard = true;
+        keyboard.selected = Some("a".into());
+        for panel in [hovered("a"), keyboard] {
+            let built = render(&snap, &panel);
+            let node = card(&built.scene, "a");
+            assert_eq!(node.frame.h, rest.frame.h);
+            let title = snap.sessions[0].title();
+            assert_eq!(text_rect(node, title), text_rect(rest, title));
+            let quick = hits_of(&built, node)
+                .into_iter()
+                .find(|(_, t)| matches!(t, Target::Reply(_) | Target::Stop(_)));
+            if button {
+                assert!(time_cmd(node).is_none(), "the button replaces the time");
+                let (rect, _) = quick.expect("a button");
+                assert_eq!((rect.x + rect.w, rect.y), (right, layout::CARD_PAD_Y));
+            } else {
+                assert!(time_cmd(node).is_some(), "no button, the time stays");
+                assert!(quick.is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn outside_cmux_the_end_control_takes_the_place_of_the_time() {
+    for mut s in [finished("a"), busy("a")] {
+        s.since = Some(now() - Duration::from_secs(2 * 3600));
+        let mut snap = snapshot(vec![s]);
+        snap.outside_cmux.insert("a".into(), (10, 1));
+        let rest = render(&snap, &open());
+        let rest = card(&rest.scene, "a");
+        assert!(time_cmd(rest).is_some(), "the time at rest");
+        assert!(!symbols(rest).contains(&"xmark"));
+        let mut keyboard = open();
+        keyboard.keyboard = true;
+        keyboard.selected = Some("a".into());
+        for panel in [hovered("a"), keyboard] {
+            let built = render(&snap, &panel);
+            let node = card(&built.scene, "a");
+            assert!(symbols(node).contains(&"xmark"));
+            assert!(
+                time_cmd(node).is_none(),
+                "the end control replaces the time"
+            );
+            assert_eq!(node.frame.h, rest.frame.h);
+            let title = snap.sessions[0].title();
+            assert_eq!(text_rect(node, title), text_rect(rest, title));
+        }
+    }
+}
+
+#[test]
+fn a_send_in_flight_takes_the_place_of_the_time() {
+    for (s, kind) in [
+        (finished("a"), SendKind::Reply),
+        (busy("a"), SendKind::Stop),
+    ] {
+        for state in [SendState::Sending, SendState::Sent, SendState::Failed] {
+            let mut snap = snapshot(vec![s.clone()]);
+            snap.sends.insert(SendKey::new("a", kind), (state, now()));
+            let built = render(&snap, &open());
+            let node = card(&built.scene, "a");
+            assert!(time_cmd(node).is_none(), "{kind:?} {state:?}");
+            let left = layout::CARD_W - layout::CARD_PAD_RIGHT - theme::ROW_BUTTON;
+            let face = node
+                .cmds
+                .iter()
+                .filter_map(|c| match c {
+                    DrawCmd::Symbol { rect, .. } => Some(*rect),
+                    _ => None,
+                })
+                .chain(node.spinner)
+                .any(|r| r.x > left && r.y < layout::CARD_PAD_Y + theme::ROW_BUTTON);
+            assert!(face, "{kind:?} {state:?}: {:?}", node.cmds);
+        }
+    }
+}
+
+#[test]
+fn the_open_list_stays_under_the_footer_without_chrome() {
+    let mut snap = snapshot(vec![finished("a")]);
+    snap.procs.insert("a".into(), tail_procs("a"));
+    snap.chrome_connected.insert("a".into());
+    let mut panel = open();
+    panel.open_procs.insert("a".into());
+    let with = card_layout(&snap.sessions[0], &snap, &panel, &FakeMeasure);
+    snap.chrome_connected.clear();
+    let built = render(&snap, &panel);
+    let node = card(&built.scene, "a");
+    let l = card_layout(&snap.sessions[0], &snap, &panel, &FakeMeasure);
+    assert_eq!(l.height, with.height);
+    let footer = l.find(Block::Footer).unwrap();
+    let list = l.find(Block::Procs).unwrap();
+    assert_eq!(list.y, footer.y + footer.h);
+    assert!(!texts(node).contains(&CHROME_LINE_TEXT));
+    assert!(footer_rule(node).is_some());
+    let (numbers, _) = text_cmd(node, "2,6 GB").unwrap();
+    assert_eq!(numbers.y, footer_line(&l));
+    let (row, _) = text_cmd(node, "vite").expect("the list's rows");
+    assert!(row.y >= list.y, "{row:?}");
 }
 
 #[test]

@@ -67,24 +67,36 @@ impl Store {
             .is_some_and(|h| h.prompt.is_some() || h.size > transcript::HEAD_BYTES as u64)
     }
 
-    pub(super) fn read_head(&mut self, id: &str, url: Option<&Path>, size: u64) -> Option<String> {
-        let url = url?;
+    /// The first prompt as a title, and its original for the title's tooltip.
+    pub(super) fn read_head(
+        &mut self,
+        id: &str,
+        url: Option<&Path>,
+        size: u64,
+    ) -> (Option<String>, Option<String>) {
+        let Some(url) = url else {
+            return (None, None);
+        };
         if let Some(h) = self.heads.get(id)
             && (self.head_is_final(id) || h.size == size)
         {
-            return h.prompt.clone();
+            return (h.prompt.clone(), h.tip.clone());
         }
         let d = transcript::head(url, transcript::HEAD_BYTES);
         self.transcript_bytes_read += d.len();
-        let prompt = transcript::first_prompt(&d).map(|f| transcript::display_text(&f, 200));
+        let (prompt, tip): (Option<String>, Option<Option<String>>) = transcript::first_prompt(&d)
+            .map(|p| p.title_and_tip(200))
+            .unzip();
+        let tip = tip.flatten();
         self.heads.insert(
             id.to_string(),
             Head {
                 prompt: prompt.clone(),
+                tip: tip.clone(),
                 size,
             },
         );
-        prompt
+        (prompt, tip)
     }
 
     pub(super) fn read_tail(

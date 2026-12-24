@@ -144,7 +144,7 @@ impl Store {
                 sizes.insert(s.id.clone(), size);
             }
             let (reply, pending) = self.read_tail(&s, url.as_deref(), size);
-            s.first_prompt = self.read_head(&s.id, url.as_deref(), size);
+            (s.first_prompt, s.first_prompt_tip) = self.read_head(&s.id, url.as_deref(), size);
             s.ai_title = self.cache.get(&s.id).and_then(|c| c.ai_title.clone());
             s.last_reply = reply;
             s.todo = self.read_todo(&s.id);

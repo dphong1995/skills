@@ -61,7 +61,6 @@ pub fn kill_control(
 ) -> bool {
     let place = KillPlace {
         top: y + (CLOSED_CHILD_H - theme::ROW_BUTTON) / 2.0,
-        idle_right: CARD_W - CARD_PAD_RIGHT,
         word,
         tip: "Tắt (bấm hai lần)",
         active,
@@ -69,12 +68,10 @@ pub fn kill_control(
     kill_faces(ctx, c, (session, key), place)
 }
 
-/// Where a kill control sits and what it says. The armed, running and failed faces end at the row's right padding.
+/// Where a kill control sits and what it says. Every face, the idle `✕` included, ends at the row's right padding.
 pub struct KillPlace<'a> {
     /// The top of every face.
     pub top: f64,
-    /// The right edge of the idle `✕`.
-    pub idle_right: f64,
     /// The armed face.
     pub word: &'a str,
     /// The hover text of the idle `✕`.
@@ -141,7 +138,7 @@ pub fn kill_faces(
         }
         None if place.active => {
             let rect = Rect::new(
-                place.idle_right - theme::ROW_BUTTON,
+                right - theme::ROW_BUTTON,
                 top,
                 theme::ROW_BUTTON,
                 theme::ROW_BUTTON,

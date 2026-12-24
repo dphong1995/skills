@@ -23,6 +23,69 @@ fn user(text: &str) -> String {
     user_line(text, false, None)
 }
 
+fn shown(data: &[u8]) -> Option<String> {
+    first_prompt(data).map(|p| p.shown)
+}
+
+fn command_shown(name: &str, args: &str) -> Option<String> {
+    shown(&data(&[command_line(name, args)]))
+}
+
+#[test]
+fn a_command_is_dropped_and_the_rest_capitalised() {
+    for (name, args, title) in [
+        ("/brainstorm-pro", "review lại UI/UX", "Review lại UI/UX"),
+        ("/brainstorm-pro", "đổi màu", "Đổi màu"),
+    ] {
+        assert_eq!(command_shown(name, args).as_deref(), Some(title));
+    }
+}
+
+#[test]
+fn a_command_argument_that_is_not_a_word_keeps_its_case() {
+    for args in [
+        "plans/x/plan.md",
+        "https://a.b/c",
+        "--fast sửa",
+        ".env thiếu biến",
+        "~user thử",
+        "@file đọc",
+        r"src\main.rs sửa",
+        "plan.md",
+        "useState loop",
+        "snake_case hỏng",
+        "iPhone lỗi",
+    ] {
+        assert_eq!(command_shown("/cook", args).as_deref(), Some(args));
+    }
+    // Ending punctuation does not make a word something else.
+    for (args, title) in [
+        ("sửa: màu", "Sửa: màu"),
+        ("review. rồi sửa", "Review. rồi sửa"),
+    ] {
+        assert_eq!(command_shown("/cook", args).as_deref(), Some(title));
+    }
+}
+
+#[test]
+fn a_typed_path_is_not_a_command() {
+    for text in ["/Users/x/a.md sửa file này", "/cook đổi màu"] {
+        assert_eq!(
+            first_prompt(&data(&[user(text)])),
+            Some(Prompt {
+                shown: text.into(),
+                original: text.into(),
+            })
+        );
+    }
+}
+
+#[test]
+fn a_command_without_arguments_is_skipped() {
+    let lines = [command_line("/cook", ""), user("sửa widget")];
+    assert_eq!(shown(&data(&lines)).as_deref(), Some("sửa widget"));
+}
+
 #[test]
 fn project_dir_name_replaces_non_alphanumerics() {
     assert_eq!(
@@ -219,8 +282,13 @@ fn pending_text_per_tool() {
 #[test]
 fn clean_prompt_rules() {
     assert_eq!(
-        clean_prompt("<command-name>/cook</command-name><command-message>cook</command-message><command-args>plans/x/plan.md</command-args>").as_deref(),
-        Some("/cook plans/x/plan.md")
+        clean_prompt(
+            "<command-name>/cook</command-name><command-message>cook</command-message><command-args>plans/x/plan.md</command-args>"
+        ),
+        Some(Prompt {
+            shown: "plans/x/plan.md".into(),
+            original: "/cook plans/x/plan.md".into(),
+        })
     );
     assert_eq!(
         clean_prompt(
@@ -237,15 +305,19 @@ fn clean_prompt_rules() {
         None
     );
     assert_eq!(
-        clean_prompt("sửa bug\n<system-reminder>x</system-reminder>  đăng nhập").as_deref(),
+        clean_prompt("sửa bug\n<system-reminder>x</system-reminder>  đăng nhập")
+            .map(|p| p.shown)
+            .as_deref(),
         Some("sửa bug đăng nhập")
     );
     assert_eq!(
-        clean_prompt("xem log <command-name>/x</command-name>").as_deref(),
+        clean_prompt("xem log <command-name>/x</command-name>")
+            .map(|p| p.shown)
+            .as_deref(),
         Some("xem log <command-name>/x</command-name>")
     );
     let long = "a".repeat(70);
-    assert_eq!(clean_prompt(&long).as_deref(), Some(long.as_str()));
+    assert_eq!(clean_prompt(&long).map(|p| p.shown), Some(long));
 }
 
 #[test]
@@ -260,14 +332,14 @@ fn first_prompt_skips_clear_and_local_command() {
         user("sửa widget"),
         user("câu sau"),
     ];
-    assert_eq!(first_prompt(&data(&lines)).as_deref(), Some("sửa widget"));
+    assert_eq!(shown(&data(&lines)).as_deref(), Some("sửa widget"));
 }
 
 #[test]
 fn first_prompt_array_content() {
     let l =
         r#"{"type":"user","message":{"content":[{"type":"text","text":"xin chào"}]}}"#.to_string();
-    assert_eq!(first_prompt(&data(&[l])).as_deref(), Some("xin chào"));
+    assert_eq!(shown(&data(&[l])).as_deref(), Some("xin chào"));
 }
 
 #[test]
@@ -297,7 +369,7 @@ fn head_drops_partial_line() {
     fs::write(&f, [l1.as_str(), l2.as_str(), l3.as_str()].join("\n")).unwrap();
     let bytes = l1.len() + 1 + 10;
     let h = head(&f, bytes);
-    assert_eq!(first_prompt(&h).as_deref(), Some("one"));
+    assert_eq!(shown(&h).as_deref(), Some("one"));
     assert_eq!(String::from_utf8(h).unwrap(), format!("{l1}\n"));
 }
 

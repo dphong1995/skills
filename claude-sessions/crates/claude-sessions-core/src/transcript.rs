@@ -155,26 +155,70 @@ pub fn project_prefix(key: &str) -> Option<String> {
     key.split('-').find(|s| !s.is_empty()).map(String::from)
 }
 
+/// The longest original prompt kept for a title's tooltip.
+const TIP_MAX: usize = 600;
+
+/// A typed prompt: the text a row title shows, and the same line with the slash command it came with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prompt {
+    pub shown: String,
+    pub original: String,
+}
+
+impl Prompt {
+    /// The title cut to `limit`, and the original when a command was dropped from the title or the title was cut.
+    pub fn title_and_tip(&self, limit: usize) -> (String, Option<String>) {
+        let full = display_text(&self.shown, usize::MAX);
+        let title = cut(&full, limit);
+        let differs = self.shown != self.original || title != full;
+        let tip = differs.then(|| cut(&self.original, TIP_MAX));
+        (title, tip)
+    }
+}
+
 /// A one-line prompt for a row title, or `None` when the text is not something the user typed.
-pub fn clean_prompt(text: &str) -> Option<String> {
+pub fn clean_prompt(text: &str) -> Option<Prompt> {
     let mut t = strip_reminders(text).trim().to_string();
     if t.starts_with("<local-command") || t.starts_with("Caveat:") {
         return None;
     }
+    let mut command = None;
     if t.starts_with("<command-")
         && let Some(name) = inner(&t, "command-name")
     {
-        let args = inner(&t, "command-args")
-            .map(|a| a.trim().to_string())
-            .unwrap_or_default();
-        t = if args.is_empty() {
-            String::new()
-        } else {
-            format!("{name} {args}")
-        };
+        t = inner(&t, "command-args").unwrap_or_default();
+        command = Some(name);
     }
     let collapsed = one_line(&t);
-    (!collapsed.is_empty()).then_some(collapsed)
+    if collapsed.is_empty() {
+        return None;
+    }
+    Some(match command {
+        Some(name) => Prompt {
+            original: format!("{} {collapsed}", one_line(&name)),
+            shown: capitalised(&collapsed),
+        },
+        None => Prompt {
+            original: collapsed.clone(),
+            shown: collapsed,
+        },
+    })
+}
+
+/// `text` with its first letter in upper case, unless its first word is not a plain word: a path, URL, file name,
+/// identifier, flag or mention.
+fn capitalised(text: &str) -> String {
+    let first = text.split(' ').next().unwrap_or_default();
+    let word = first.trim_end_matches(['.', ':', ',', ';', '!', '?']);
+    if word.contains(['/', '\\', '.', '_'])
+        || word.contains(char::is_uppercase)
+        || first.starts_with(['-', '.', '~', '@'])
+    {
+        return text.to_string();
+    }
+    let mut graphemes = text.graphemes(true);
+    let head = graphemes.next().unwrap_or_default().to_uppercase();
+    head + graphemes.as_str()
 }
 
 fn inner(t: &str, tag: &str) -> Option<String> {
@@ -370,7 +414,7 @@ fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub fn first_prompt(data: &[u8]) -> Option<String> {
+pub fn first_prompt(data: &[u8]) -> Option<Prompt> {
     for line in split_lines(data) {
         let Some(o) = parse_line(line) else { continue };
         if str_field(&o, "type") != Some("user") || flag(&o, "isMeta") || flag(&o, "isSidechain") {

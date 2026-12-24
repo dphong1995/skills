@@ -10,7 +10,7 @@ use claude_sessions_core::layout::{
     card_layout, closed_height, collapsed_width, expanded_layout, expanded_size, question_height,
 };
 use claude_sessions_core::panel_state::{EditKind, Editing, PanelState};
-use claude_sessions_core::procs::{GroupKind, ProcGroup, SessionProcs};
+use claude_sessions_core::procs::{GroupKind, HEAVY_BYTES, ProcGroup, SessionProcs};
 use claude_sessions_core::pull_requests;
 use claude_sessions_core::quota::Quota;
 use claude_sessions_core::scene::FontSpec;
@@ -251,6 +251,119 @@ fn card_with_open_procs_grows_by_rows() {
     );
 }
 
+/// 9 pt, the 1 pt hairline, 7 pt and one line of `SUB_H`.
+const FOOTER_H: f64 = 32.0;
+
+fn footer_case(
+    chrome: bool,
+    commands: Option<usize>,
+    open: bool,
+) -> (Snapshot, layout::CardLayout) {
+    let mut a = idle("a");
+    a.last_reply = Some("Đã sửa xong".into());
+    let mut snap = snapshot(vec![a.clone()]);
+    if chrome {
+        snap.chrome_connected.insert("a".into());
+    }
+    if let Some(n) = commands {
+        snap.procs.insert("a".into(), procs_of("a", n));
+    }
+    let mut p = panel();
+    if open {
+        p.open_procs.insert("a".into());
+    }
+    let l = card_layout(&a, &snap, &p, &FakeMeasure);
+    (snap, l)
+}
+
+#[test]
+fn a_card_has_a_footer_only_with_chrome_or_numbers() {
+    let (_, none) = footer_case(false, None, false);
+    assert!(none.find(layout::Block::Footer).is_none());
+    // Processes worth no suffix (no command, light, calm) give no footer either.
+    let (_, quiet) = footer_case(false, Some(0), false);
+    assert!(quiet.find(layout::Block::Footer).is_none());
+    assert_eq!(quiet.height, none.height);
+    for (chrome, commands) in [(true, None), (false, Some(1)), (true, Some(1))] {
+        let (_, l) = footer_case(chrome, commands, false);
+        let f = l.find(layout::Block::Footer).expect("a footer");
+        assert_eq!(f.h, FOOTER_H, "{chrome} {commands:?}");
+        assert_eq!(l.height, none.height + FOOTER_H, "{chrome} {commands:?}");
+        assert_eq!(f.y + f.h + layout::CARD_PAD_Y, l.height);
+    }
+}
+
+#[test]
+fn heavy_memory_or_a_busy_loop_alone_gives_a_footer() {
+    let (_, none) = footer_case(false, None, false);
+    let mut heavy = procs_of("a", 0);
+    heavy.claude_and_mcp.as_mut().unwrap().rss = HEAVY_BYTES;
+    let mut hot = procs_of("a", 0);
+    hot.claude_and_mcp.as_mut().unwrap().cpu_percent = Some(90.0);
+    for procs in [heavy, hot] {
+        let mut a = idle("a");
+        a.last_reply = Some("Đã sửa xong".into());
+        let mut snap = snapshot(vec![a.clone()]);
+        snap.procs.insert("a".into(), procs);
+        let l = card_layout(&a, &snap, &panel(), &FakeMeasure);
+        assert_eq!(l.find(layout::Block::Footer).map(|f| f.h), Some(FOOTER_H));
+        assert_eq!(l.height, none.height + FOOTER_H);
+    }
+}
+
+#[test]
+fn the_footer_follows_the_other_blocks_and_the_open_list_follows_it() {
+    let mut a = idle("a");
+    a.menu = vec![menu_section("Ticket", 1)];
+    let mut snap = snapshot(vec![a.clone()]);
+    snap.procs.insert("a".into(), procs_of("a", 1));
+    let mut p = panel();
+    p.open_procs.insert("a".into());
+    p.open_menus.insert("a".into());
+    p.editing = Some(Editing {
+        id: "a".into(),
+        kind: EditKind::Reply,
+        tool_id: None,
+    });
+    let l = card_layout(&a, &snap, &p, &FakeMeasure);
+    let order: Vec<layout::Block> = l.blocks.iter().map(|b| b.block).collect();
+    use layout::Block::*;
+    assert_eq!(order, [Head, Chips, LinkList, Editor, Footer, Procs]);
+}
+
+#[test]
+fn process_numbers_take_no_room_from_the_title() {
+    let (_, none) = footer_case(false, None, false);
+    let (_, numbers) = footer_case(false, Some(2), false);
+    assert_eq!(numbers.title_w, none.title_w);
+    assert_eq!(none.title_w, layout::TEXT_W - layout::RIGHT_COLUMN);
+}
+
+#[test]
+fn the_head_and_the_task_lines_are_spaced_evenly() {
+    let mut s = idle("a");
+    s.status = "busy".into();
+    s.todo = Some(claude_sessions_core::tasks::Todo {
+        done: 1,
+        total: 2,
+        current: None,
+    });
+    s.activity = Some("Bash ls".into());
+    let snap = snapshot(vec![s.clone()]);
+    let l = card_layout(&s, &snap, &panel(), &FakeMeasure);
+    let head = l.find(layout::Block::Head).unwrap();
+    // Padding, one title line, 2 pt and the place line.
+    assert_eq!(
+        head.h,
+        layout::CARD_PAD_Y + layout::TITLE_LINE_H + 2.0 + layout::SUB_H
+    );
+    assert_eq!(l.find(layout::Block::Todo).unwrap().h, 8.0 + layout::SUB_H);
+    assert_eq!(
+        l.find(layout::Block::Activity).unwrap().h,
+        4.0 + layout::SUB_H
+    );
+}
+
 #[test]
 fn closed_height_counts_open_child_rows() {
     let rows = [(true, 3), (false, 2), (false, 0)];
@@ -320,8 +433,8 @@ fn question_card_grows_per_option_row() {
 fn two_line_title_is_taller_than_one_line() {
     let short = card_h(Session::new("a", "short", "/x", "waiting"));
     let long = card_h(Session::new("a", &"w".repeat(200), "/x", "waiting"));
-    // One line is held at the 20 pt title line; two measured lines (16 pt each here) are taller than that.
-    assert_eq!(long - short, 2.0 * 16.0 - layout::TITLE_LINE_H);
+    // One measured line (16 pt here) and its 4 pt fill the 20 pt title line; two lines keep the same 4 pt.
+    assert_eq!(long - short, 16.0);
 }
 
 #[test]
@@ -569,7 +682,7 @@ fn the_title_is_one_line_high_at_least() {
     );
     let l = card_layout(&s, &snap, &panel(), &FakeMeasure);
     assert!(l.title_h >= layout::TITLE_LINE_H);
-    assert_eq!(l.title_h, l.title_text_h.max(layout::TITLE_LINE_H));
+    assert_eq!(l.title_h, (l.title_text_h + 4.0).max(layout::TITLE_LINE_H));
 }
 
 #[test]

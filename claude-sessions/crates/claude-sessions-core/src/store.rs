@@ -122,6 +122,7 @@ struct TodoCache {
 
 struct Head {
     prompt: Option<String>,
+    tip: Option<String>,
     size: u64,
 }
 

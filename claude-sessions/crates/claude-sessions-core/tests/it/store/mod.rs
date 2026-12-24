@@ -3,12 +3,13 @@
 use crate::support::*;
 use claude_sessions_core::panel_state::{EditKind, Editing, PanelState};
 use claude_sessions_core::store::{
-    Action, Chime, Effect, NewMark, Paths, Section, Store, StoreOptions,
+    Action, Chime, Effect, NewMark, Paths, Section, Session, Store, StoreOptions,
 };
 use claude_sessions_core::tasks::Todo;
 use claude_sessions_core::transcript::{Pending, PendingState};
 use claude_sessions_core::transcript_scanner::{ScanTarget, TranscriptScanner};
 use std::collections::{HashMap, HashSet};
+use std::slice::from_ref;
 use std::sync::Mutex;
 use std::sync::mpsc::channel;
 use std::time::{Duration, SystemTime};
@@ -1266,6 +1267,72 @@ fn branch_ticket_not_a_button() {
     store.refresh(SystemTime::now());
     assert_eq!(labels(&store), Some(vec!["T6IR-10".to_string()]));
     assert!(!store.sessions[0].menu.iter().any(|s| s.title == "Nhánh"));
+}
+
+/// The session of one idle transcript holding `lines`, after one refresh.
+fn titled_session(lines: &[String], name_source: Option<&'static str>) -> Session {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    write_transcript(projects.path(), FRONTEND, "a", lines);
+    let opts = SessionOpts {
+        name_source,
+        ..SessionOpts::default()
+    };
+    write_session_with(
+        dir.path(),
+        "a",
+        me(),
+        "idle",
+        0.0,
+        "front-d7",
+        FRONTEND,
+        opts,
+    );
+    store.refresh(SystemTime::now());
+    store.sessions[0].clone()
+}
+
+#[test]
+fn title_tip_is_the_original_with_the_command() {
+    let s = titled_session(&[command_line("/brainstorm-pro", "review lại UI/UX")], None);
+    assert_eq!(s.title(), "Review lại UI/UX");
+    assert_eq!(s.title_tip(), Some("/brainstorm-pro review lại UI/UX"));
+    assert_eq!(s.closed(SystemTime::now()).title, "Review lại UI/UX");
+}
+
+#[test]
+fn title_tip_is_none_without_a_dropped_command_or_a_cut() {
+    let prompt = user_line("sửa widget", false, None);
+    assert_eq!(titled_session(from_ref(&prompt), None).title_tip(), None);
+
+    let command = command_line("/cook", "sửa widget");
+    let named = titled_session(from_ref(&command), Some("user"));
+    assert_eq!((named.title(), named.title_tip()), ("front-d7", None));
+
+    let ai = titled_session(&[command, ai_title_line("widget-fix")], None);
+    assert_eq!((ai.title(), ai.title_tip()), ("widget-fix", None));
+}
+
+#[test]
+fn title_tip_is_one_line_without_system_reminders() {
+    let args = "<system-reminder>\nghi chú\n</system-reminder>\nsửa widget\ngiúp mình";
+    let s = titled_session(&[command_line("/cook", args)], None);
+    assert_eq!(s.title(), "Sửa widget giúp mình");
+    assert_eq!(s.title_tip(), Some("/cook sửa widget giúp mình"));
+}
+
+#[test]
+fn title_tip_of_a_long_prompt_is_cut_at_600() {
+    let text = "t".repeat(260);
+    let s = titled_session(&[user_line(&text, false, None)], None);
+    assert_eq!(s.title_tip(), Some(text.as_str()));
+
+    let s = titled_session(&[command_line("/cook", &"t".repeat(700))], None);
+    assert_eq!(s.title(), format!("T{}…", "t".repeat(199)));
+    assert_eq!(
+        s.title_tip(),
+        Some(format!("/cook {}…", "t".repeat(594)).as_str())
+    );
 }
 
 #[test]

@@ -113,6 +113,8 @@ pub struct Session {
     pub name_source: Option<String>,
     pub ai_title: Option<String>,
     pub first_prompt: Option<String>,
+    /// The first prompt as typed, when `first_prompt` dropped its command or was cut.
+    pub first_prompt_tip: Option<String>,
     /// The branch shown: that of `place`.
     pub branch: Option<String>,
     /// The checkout the session works in, which may differ from `cwd` (the launch directory); `None` outside a repo.
@@ -166,6 +168,7 @@ impl Session {
             name_source: None,
             ai_title: None,
             first_prompt: None,
+            first_prompt_tip: None,
             branch: None,
             place: None,
             todo: None,
@@ -212,15 +215,28 @@ impl Session {
         self.background_agents.unwrap_or(0) > 0 || self.busy_after_turn || self.status == "shell"
     }
 
-    pub fn title(&self) -> &str {
+    /// The title, and whether it comes from the first prompt: a name the user set, else the AI title, else the first
+    /// prompt, else the name.
+    fn title_source(&self) -> (&str, bool) {
         if self.name_source.as_deref() == Some("user") {
-            &self.name
+            (&self.name, false)
+        } else if let Some(t) = self.ai_title.as_deref() {
+            (t, false)
+        } else if let Some(p) = self.first_prompt.as_deref() {
+            (p, true)
         } else {
-            self.ai_title
-                .as_deref()
-                .or(self.first_prompt.as_deref())
-                .unwrap_or(&self.name)
+            (&self.name, false)
         }
+    }
+
+    pub fn title(&self) -> &str {
+        self.title_source().0
+    }
+
+    /// The original first prompt, while the title is that prompt with its command dropped or its end cut.
+    pub fn title_tip(&self) -> Option<&str> {
+        let (_, from_prompt) = self.title_source();
+        self.first_prompt_tip.as_deref().filter(|_| from_prompt)
     }
 
     /// The repo's name, else the name of `cwd`.

@@ -58,6 +58,18 @@ pub struct WorkPlace {
     pub worktree: Option<String>,
 }
 
+impl WorkPlace {
+    /// The worktree is named after the branch: the branch, its part after the last `/`, or the branch with `/` as `-`.
+    pub fn worktree_repeats_branch(&self) -> bool {
+        let (Some(branch), Some(worktree)) = (&self.branch, &self.worktree) else {
+            return false;
+        };
+        worktree == branch
+            || branch.rsplit('/').next() == Some(worktree.as_str())
+            || *worktree == branch.replace('/', "-")
+    }
+}
+
 #[derive(Clone)]
 struct Cached {
     head: PathBuf,
