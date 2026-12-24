@@ -170,7 +170,10 @@ impl KeyCommand {
                 None => KeyCommand::Beep,
             },
             _ => {
-                if s.can_ask_claude() && !snapshot.surface_misses.contains(&id) {
+                if s.can_ask_claude()
+                    && !snapshot.surface_misses.contains(&id)
+                    && !snapshot.outside_cmux.contains_key(&id)
+                {
                     KeyCommand::Edit(Editing {
                         id,
                         kind: EditKind::Reply,

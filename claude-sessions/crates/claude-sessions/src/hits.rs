@@ -90,8 +90,8 @@ pub enum Target {
     ToggleProcs(String),
     /// The fold line of a session's finished PRs: folds and unfolds them.
     TogglePrs(String),
-    /// `Tắt` / `Tắt N` / `Tắt cả N` / `✕` / `Không tắt được`; `key` is a `ProcGroup::key`, `all:<session>` or `all`. The first
-    /// click arms it (shown as `Tắt?`), a click while armed kills.
+    /// `Tắt` / `Tắt N` / `Tắt cả N` / `✕` / `Không tắt được`; `key` is a `ProcGroup::key`, `all:<session>`, `all` or
+    /// `end:<session>`. The first click arms it (shown as `Tắt?`), a click while armed kills.
     Kill {
         session: String,
         key: String,
@@ -363,12 +363,23 @@ fn toggle(set: &mut HashSet<String>, id: &str) {
     }
 }
 
+/// Drops the armed face of a kill that was just taken: a retry needs two clicks again.
+pub fn disarm(action: &Action, panel: &mut PanelState) {
+    if let Action::KillProcs { key, .. } = action {
+        panel.kill_armed.remove(key);
+    }
+}
+
 /// The `(pid, start)` pairs a kill key stands for in `snap`: a group's key, `all:<session>` for one closed row, `all` for every
-/// closed row with leftovers. `None` when nothing in the snapshot has that key.
+/// closed row with leftovers, `end:<session>` for the claude of a session outside cmux. `None` when nothing in the snapshot
+/// has that key.
 fn kill_targets(snap: &Snapshot, key: &str) -> Option<Vec<(i32, u64)>> {
     let closed = || snap.closed_rows.iter().filter_map(|r| r.procs.as_ref());
     if key == "all" {
         return Some(closed().flat_map(|p| p.targets()).collect());
+    }
+    if let Some(id) = key.strip_prefix("end:") {
+        return snap.outside_cmux.get(id).map(|&claude| vec![claude]);
     }
     if let Some(id) = key.strip_prefix("all:") {
         return closed().find(|p| p.session == id).map(|p| p.targets());

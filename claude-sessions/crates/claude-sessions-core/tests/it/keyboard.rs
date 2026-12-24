@@ -273,6 +273,13 @@ fn reply_needs_idle_session_in_cmux() {
 }
 
 #[test]
+fn reply_key_beeps_outside_cmux() {
+    let (mut snap, panel) = keyboard_setup(vec![idle("a")]);
+    snap.outside_cmux.insert("a".into(), (10, 1));
+    assert_eq!(press("r", &snap, &panel), KeyCommand::Beep);
+}
+
+#[test]
 fn digits_pick_options_and_beep_beyond_count() {
     let (snap, panel) = keyboard_setup(vec![asking()]);
     let pick = |label: &str| KeyCommand::Pick {

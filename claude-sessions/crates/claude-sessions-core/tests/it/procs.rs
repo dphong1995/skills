@@ -75,6 +75,37 @@ fn vite(pid: i32, pgid: i32, start_s: u64) -> RawProc {
 }
 
 #[test]
+fn outside_session_without_commands_is_listed() {
+    let t = update(
+        vec![RawProc {
+            in_cmux: Some(false),
+            start_us: 7 * S,
+            ..claude(500)
+        }],
+        &live(),
+    );
+    assert_eq!(
+        t.outside_cmux,
+        HashMap::from([("s1".to_string(), (100, 7 * S))])
+    );
+    assert!(t.live["s1"].commands.is_empty());
+}
+
+#[test]
+fn cmux_or_unreadable_claude_is_not_outside() {
+    for in_cmux in [Some(true), None] {
+        let t = update(
+            vec![RawProc {
+                in_cmux,
+                ..claude(500)
+            }],
+            &live(),
+        );
+        assert!(t.outside_cmux.is_empty(), "{in_cmux:?}");
+    }
+}
+
+#[test]
 fn bash_command_is_its_own_group() {
     let t = update(
         vec![

@@ -28,6 +28,8 @@ pub struct RawProc {
     pub claude_pid: Option<i32>,
     /// `PWD`.
     pub pwd: Option<String>,
+    /// Whether `CMUX_SURFACE_ID` is set and not empty; `None` when the environment is not readable or empty.
+    pub in_cmux: Option<bool>,
     /// Bytes.
     pub rss: u64,
     /// User + system CPU time.
@@ -117,6 +119,8 @@ pub struct ProcTable {
     pub live: HashMap<String, SessionProcs>,
     /// Claude proven dead; newest `started_us` first.
     pub closed: Vec<SessionProcs>,
+    /// Live session id -> (pid, start_us) of a claude process that runs outside cmux.
+    pub outside_cmux: HashMap<String, (i32, u64)>,
 }
 
 struct CpuHist {
@@ -195,6 +199,7 @@ impl ProcModel {
         }
 
         let mut sessions: Vec<(SessionProcs, bool)> = Vec::new();
+        let mut outside_cmux = HashMap::new();
         let mut cpu_sums: HashMap<String, u64> = HashMap::new();
         for (id, all) in &by_session {
             let live_pid = live.get(*id).copied();
@@ -206,6 +211,9 @@ impl ProcModel {
             let claude = live_pid
                 .and_then(|pid| by_pid.get(&pid).copied())
                 .filter(|c| !skipped(c));
+            if let Some(c) = claude.filter(|c| c.in_cmux == Some(false)) {
+                outside_cmux.insert((*id).to_string(), (c.pid, c.start_us));
+            }
 
             let mut groups: BTreeMap<i32, Vec<&RawProc>> = BTreeMap::new();
             for p in &procs {
@@ -307,7 +315,10 @@ impl ProcModel {
 
         let flags = self.sample(scan.at_us, &cpu_sums);
         let min_age_us = MIN_AGE_SECS * 1_000_000;
-        let mut table = ProcTable::default();
+        let mut table = ProcTable {
+            outside_cmux,
+            ..ProcTable::default()
+        };
         let mut emitted: HashMap<String, u64> = HashMap::new();
         for (mut s, is_live) in sessions {
             for g in s.commands.iter_mut().chain(s.claude_and_mcp.iter_mut()) {

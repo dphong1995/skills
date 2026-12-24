@@ -1710,6 +1710,26 @@ fn kill_button_states() {
 }
 
 #[test]
+fn a_click_on_the_failed_word_arms_a_process_row_at_once() {
+    let mut snap = snapshot(vec![finished("a")]);
+    let procs = session_procs("a", vec![command("a:1", "vite", &[5173], 412)], 750);
+    snap.procs.insert("a".into(), procs);
+    snap.sends
+        .insert(kill_key("a", "a:1"), (SendState::Failed, now()));
+    let mut panel = hovered("a");
+    panel.open_procs.insert("a".into());
+    panel
+        .kill_armed
+        .insert("a:1".into(), now() + Duration::from_millis(500));
+    let b = render(&snap, &panel);
+    let t = texts(card(&b.scene, "a"));
+    assert!(
+        t.contains(&"Tắt") && !t.contains(&"Không tắt được"),
+        "{t:?}"
+    );
+}
+
+#[test]
 fn claude_and_mcp_row_of_live_session_has_no_kill_target() {
     let mut snap = snapshot(vec![finished("a")]);
     let procs = session_procs("a", vec![command("a:1", "vite", &[5173], 412)], 750);
@@ -4709,4 +4729,173 @@ fn fresh_row_above_the_fold_line_is_not_rounded() {
         _ => None,
     });
     assert_eq!(radius, Some(0.0));
+}
+
+fn waiting_input(id: &str) -> Session {
+    let mut s = Session::new(id, id, "/work/repo", "waiting");
+    s.waiting_for = Some("input needed".into());
+    s
+}
+
+fn end_kill(id: &str) -> Target {
+    Target::Kill {
+        session: id.into(),
+        key: format!("end:{id}"),
+    }
+}
+
+/// A waiting, a finished and a busy session and a permission prompt outside cmux, and a finished one in cmux (`in`).
+fn outside() -> Snapshot {
+    let mut snap = snapshot(vec![
+        waiting_input("wait"),
+        finished("done"),
+        busy("run"),
+        finished("in"),
+        approval("appr"),
+    ]);
+    for (i, id) in ["wait", "done", "run", "appr"].into_iter().enumerate() {
+        snap.outside_cmux.insert(id.into(), (10 + i as i32, 1));
+    }
+    snap
+}
+
+#[test]
+fn end_control_replaces_the_quick_button() {
+    let snap = outside();
+    let rest = render(&snap, &open());
+    for id in ["wait", "done", "run"] {
+        let t = targets(&rest, card(&rest.scene, id));
+        assert_eq!(t, [Target::Jump(id.into())], "{id} has no button at rest");
+        let built = render(&snap, &hovered(id));
+        let node = card(&built.scene, id);
+        assert_eq!(
+            targets(&built, node),
+            [end_kill(id), Target::Jump(id.into())],
+            "{id}"
+        );
+        assert!(symbols(node).contains(&"xmark"), "{id}");
+        assert!(
+            node.tips
+                .iter()
+                .any(|t| t.text == "Tắt session (bấm hai lần)")
+        );
+    }
+    // A permission prompt keeps its own buttons and gets the end control too.
+    let built = render(&snap, &hovered("appr"));
+    let node = card(&built.scene, "appr");
+    assert!(texts(node).contains(&"chờ duyệt · Bash"));
+    assert!(targets(&built, node).contains(&end_kill("appr")));
+    // The keyboard selection shows it too.
+    let mut panel = open();
+    panel.keyboard = true;
+    panel.selected = Some("wait".into());
+    let built = render(&snap, &panel);
+    assert!(targets(&built, card(&built.scene, "wait")).contains(&end_kill("wait")));
+    // In cmux the card is as before.
+    let built = render(&snap, &hovered("in"));
+    assert_eq!(
+        targets(&built, card(&built.scene, "in")),
+        [Target::Reply("in".into()), Target::Jump("in".into())]
+    );
+}
+
+#[test]
+fn end_control_faces() {
+    let mut snap = outside();
+    for s in &mut snap.sessions {
+        s.since = Some(now() - Duration::from_secs(2 * 3600));
+    }
+    let face = |snap: &Snapshot, panel: &PanelState| {
+        let b = render(snap, panel);
+        let node = card(&b.scene, "wait").clone();
+        let shown: Vec<String> = texts(&node).iter().map(|t| t.to_string()).collect();
+        (
+            shown,
+            time_cmd(&node).is_some(),
+            targets(&b, &node).contains(&end_kill("wait")),
+        )
+    };
+    let mut panel = open();
+    assert!(face(&snap, &panel).1, "the time at rest");
+    panel.kill_armed.insert("end:wait".into(), now());
+    let (t, time, hit) = face(&snap, &panel);
+    assert!(t.contains(&"Tắt?".to_string()) && !time && hit);
+    // Not hovered: the kill in flight or done still shows.
+    for state in [SendState::Sending, SendState::Sent] {
+        snap.sends
+            .insert(kill_key("wait", "end:wait"), (state, now()));
+        for panel in [open(), hovered("wait")] {
+            let (t, _, hit) = face(&snap, &panel);
+            assert!(t.contains(&"Đang tắt…".to_string()) && !hit, "{state:?}");
+        }
+    }
+    snap.sends
+        .insert(kill_key("wait", "end:wait"), (SendState::Failed, now()));
+    let (t, _, hit) = face(&snap, &open());
+    assert!(t.contains(&"Không tắt được".to_string()) && hit);
+    // Clicking the failed word arms again, and the card says so at once.
+    panel
+        .kill_armed
+        .insert("end:wait".into(), now() + Duration::from_millis(500));
+    let (t, _, hit) = face(&snap, &panel);
+    assert!(t.contains(&"Tắt?".to_string()) && hit);
+}
+
+#[test]
+fn outside_card_keeps_its_height() {
+    let measure = claude_sessions_macos::text::CoreTextMeasure;
+    let failed = measure
+        .measure("Không tắt được", &theme::DANGER_FONT, 1000.0, 1)
+        .w
+        .ceil();
+    assert!(failed <= layout::END_COLUMN, "{failed}");
+
+    let mut long = waiting_input("wait");
+    long.ai_title = Some("Thêm bộ lọc theo site cho dashboard và viết thêm test ".repeat(3));
+    let title = long.title().to_string();
+    let mut snap = snapshot(vec![long]);
+    snap.outside_cmux.insert("wait".into(), (10, 1));
+    let mut armed = open();
+    armed.kill_armed.insert("end:wait".into(), now());
+    let mut sending = snap.clone();
+    sending
+        .sends
+        .insert(kill_key("wait", "end:wait"), (SendState::Sending, now()));
+    let mut failure = snap.clone();
+    failure
+        .sends
+        .insert(kill_key("wait", "end:wait"), (SendState::Failed, now()));
+
+    let clock = |_: SystemTime| "14:30".to_string();
+    let mut heights = Vec::new();
+    for (snap, panel) in [
+        (&snap, open()),
+        (&snap, hovered("wait")),
+        (&snap, armed),
+        (&sending, open()),
+        (&failure, open()),
+    ] {
+        let built = build(&View {
+            snap,
+            panel: &panel,
+            measure: &measure,
+            now: now(),
+            clock: &clock,
+        });
+        let node = card(&built.scene, "wait");
+        heights.push(node.frame.h);
+        let text = text_rect(node, &title);
+        for c in &node.cmds {
+            if let DrawCmd::Text {
+                rect,
+                align: Align::Right | Align::Center,
+                ..
+            } = c
+                && rect.y < text.y + text.h
+            {
+                assert!(rect.x >= text.x + text.w, "{rect:?} covers {text:?}");
+            }
+        }
+    }
+    assert!(heights.iter().all(|h| *h == heights[0]), "{heights:?}");
 }

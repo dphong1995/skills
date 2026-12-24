@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use claude_sessions::hits::{Click, ClickEnv, PanelChange, Target};
+use claude_sessions::hits::{Click, ClickEnv, PanelChange, Target, disarm};
 use claude_sessions_core::action::Action;
 use claude_sessions_core::closed_sessions::ClosedSession;
 use claude_sessions_core::panel_state::PanelState;
@@ -91,6 +91,48 @@ fn kill_of_a_group_that_vanished_is_stale() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
     panel.kill_armed.insert("g".into(), t0);
     assert_eq!(click(&kill(), &snap, &panel, t0), Click::Stale);
+}
+
+#[test]
+fn end_key_kills_only_claude() {
+    // The session also has a command group, which must not be a target.
+    let mut snap = snap_with_group();
+    snap.outside_cmux.insert("a".into(), (40, 6));
+    let mut panel = PanelState::new();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+    let end = Target::Kill {
+        session: "a".into(),
+        key: "end:a".into(),
+    };
+    let first = click(&end, &snap, &panel, t0);
+    assert_eq!(first, Click::Panel(PanelChange::ArmKill("end:a".into())));
+    PanelChange::ArmKill("end:a".into()).apply(&mut panel, &snap, t0);
+    assert_eq!(
+        click(&end, &snap, &panel, t0),
+        Click::Action(Action::KillProcs {
+            session: "a".into(),
+            key: "end:a".into(),
+            targets: vec![(40, 6)],
+        })
+    );
+    snap.outside_cmux.clear();
+    assert_eq!(click(&end, &snap, &panel, t0), Click::Stale);
+}
+
+#[test]
+fn a_taken_kill_needs_two_clicks_again() {
+    let snap = snap_with_group();
+    let mut panel = PanelState::new();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+    PanelChange::ArmKill("g".into()).apply(&mut panel, &snap, t0);
+    let Click::Action(action) = click(&kill(), &snap, &panel, t0) else {
+        panic!("an armed click kills");
+    };
+    disarm(&action, &mut panel);
+    assert_eq!(
+        click(&kill(), &snap, &panel, t0),
+        Click::Panel(PanelChange::ArmKill("g".into()))
+    );
 }
 
 #[test]

@@ -45,7 +45,7 @@ use url::Url;
 
 use crate::actions::{self, Completion, Poster};
 use crate::effects::{RealRunner, claude_cli};
-use crate::hits::{Click, ClickEnv, Target, Targets};
+use crate::hits::{Click, ClickEnv, Target, Targets, disarm};
 use crate::hotkey::{Hotkeys, Which};
 use crate::menu::{self, Command, MenuContext};
 use crate::panels::PanelHost;
@@ -1278,6 +1278,7 @@ fn click_target(weak: &WeakState, key: &str, target: &Target) {
             }
             Click::Action(a) => match s.store.apply(&a, now) {
                 Effect::Run(a) => {
+                    disarm(&a, &mut host.state);
                     s.render("click");
                     Some(a)
                 }

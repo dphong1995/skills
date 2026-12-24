@@ -536,6 +536,7 @@ impl Store {
             .values()
             .chain(&table.closed)
             .flat_map(|s| s.targets())
+            .chain(table.outside_cmux.values().copied())
             .any(|t| targets.contains(&t))
     }
 
@@ -605,6 +606,20 @@ impl Store {
         with.into_iter().chain(synthesized).chain(rest).collect()
     }
 
+    /// The scan's sessions outside cmux that have a card: not a background job, no cmux surface found for them, and a process
+    /// no younger than the session (a leftover session file whose pid was reused names an unrelated process).
+    fn outside_cmux(&self) -> HashMap<String, (i32, u64)> {
+        self.sessions
+            .iter()
+            .filter(|s| s.kind.as_deref() != Some("bg") && !self.surfaces.contains_key(&s.id))
+            .filter_map(|s| {
+                let claude = *self.procs.outside_cmux.get(&s.id)?;
+                let started = s.started?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+                (u128::from(claude.1) <= started.as_micros()).then(|| (s.id.clone(), claude))
+            })
+            .collect()
+    }
+
     pub fn hidden(&self) -> bool {
         self.empty_since
             .is_some_and(|e| secs_since(self.now, e) >= HIDE_AFTER)
@@ -621,6 +636,7 @@ impl Store {
             procs: self.procs.live.clone(),
             closed_rows: self.closed_rows(),
             background: self.background.clone(),
+            outside_cmux: self.outside_cmux(),
             quota: self.quota.clone(),
             unseen: self.unseen.clone(),
             sends: self.sends.clone(),

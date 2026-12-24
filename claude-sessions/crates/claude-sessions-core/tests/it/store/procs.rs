@@ -5,6 +5,7 @@ use claude_sessions_core::action::{SendKey, SendKind};
 use claude_sessions_core::closed_sessions::{ClosedSession, ClosedSessions, ClosedStore};
 use claude_sessions_core::kv::MemoryStore;
 use claude_sessions_core::procs::{GroupKind, ProcGroup, ProcTable, SessionProcs};
+use claude_sessions_core::store::Session;
 
 fn group(key: &str, members: &[(i32, u64)]) -> ProcGroup {
     ProcGroup {
@@ -84,6 +85,7 @@ fn snapshot_puts_leftover_rows_first() {
             procs("mid", 100, None, vec![group("g3", &[(12, 1)])]),
             procs("aa", 900, Some("/p/aa"), vec![group("g4", &[(13, 1)])]),
         ],
+        ..Default::default()
     });
     // Leftovers of known sessions (newest closed first), synthesized rows (newest start first), then the rest.
     assert_eq!(row_ids(&store), ["mid", "old", "aa", "zz", "new"]);
@@ -104,6 +106,7 @@ fn synthesized_row_for_unknown_session() {
             Some("/Users/x/my-app"),
             vec![group("g", &[(10, 1)])],
         )],
+        ..Default::default()
     });
     let row = &store.snapshot().closed_rows[0];
     assert_eq!(row.title, "my-app");
@@ -127,6 +130,7 @@ fn leftover_count_sums_rows() {
             ),
             procs("b", 2, Some("/p/b"), vec![group("g3", &[(12, 1)])]),
         ],
+        ..Default::default()
     });
     assert_eq!(store.snapshot().leftover_count(), 3);
 }
@@ -137,6 +141,7 @@ fn set_procs_with_equal_table_keeps_snapshot_equal() {
     let table = ProcTable {
         live: HashMap::new(),
         closed: vec![procs("b", 2, Some("/p/b"), vec![group("g", &[(12, 1)])])],
+        ..Default::default()
     };
     store.refresh(SystemTime::now());
     store.set_procs(table.clone());
@@ -185,6 +190,7 @@ fn kill_still_valid_only_while_a_target_is_listed() {
         )]
         .into(),
         closed: vec![],
+        ..Default::default()
     });
     assert!(store.still_valid(&action));
     // The same pid with another start time is another process.
@@ -195,7 +201,83 @@ fn kill_still_valid_only_while_a_target_is_listed() {
         )]
         .into(),
         closed: vec![],
+        ..Default::default()
     });
+    assert!(!store.still_valid(&action));
+}
+
+fn outside(pairs: &[(&str, (i32, u64))]) -> ProcTable {
+    ProcTable {
+        outside_cmux: pairs.iter().map(|&(id, p)| (id.to_string(), p)).collect(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn outside_cmux_skips_jobs_and_known_surfaces() {
+    let (mut store, _dir) = store_closed(vec![]);
+    let mut job = started_session("job", 100);
+    job.kind = Some("bg".into());
+    store.sessions = vec![
+        started_session("out", 100),
+        started_session("tab", 100),
+        job,
+    ];
+    store.surfaces.insert("tab".into(), "S".into());
+    store.set_procs(outside(&[
+        ("out", (10, 1)),
+        ("tab", (11, 1)),
+        ("job", (12, 1)),
+        ("gone", (13, 1)),
+    ]));
+    assert_eq!(
+        store.snapshot().outside_cmux,
+        HashMap::from([("out".to_string(), (10, 1))])
+    );
+}
+
+/// A session whose process started at second `secs` of the epoch, as its session file says.
+fn started_session(id: &str, secs: u64) -> Session {
+    let mut s = Session::new(id, id, "/x", "idle");
+    s.started = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(secs));
+    s
+}
+
+#[test]
+fn reused_pid_is_not_outside_cmux() {
+    let (mut store, _dir) = store_closed(vec![]);
+    let mut unknown = started_session("unknown", 100);
+    unknown.started = None;
+    store.sessions = vec![
+        started_session("own", 100),
+        started_session("reused", 100),
+        unknown,
+    ];
+    store.set_procs(outside(&[
+        ("own", (10, 99_000_000)),
+        ("reused", (11, 100_000_001)),
+        ("unknown", (12, 1)),
+    ]));
+    assert_eq!(
+        store.snapshot().outside_cmux,
+        HashMap::from([("own".to_string(), (10, 99_000_000))])
+    );
+}
+
+#[test]
+fn ending_a_stale_session_is_refused() {
+    let (mut store, _dir) = store_closed(vec![]);
+    let action = Action::KillProcs {
+        session: "a".into(),
+        key: "end:a".into(),
+        targets: vec![(10, 1)],
+    };
+    store.set_procs(outside(&[("a", (10, 1))]));
+    assert!(store.still_valid(&action));
+    store.set_procs(ProcTable::default());
+    assert!(!store.still_valid(&action));
+    // The same pid with another start time is another process.
+    store.set_procs(outside(&[("a", (10, 2))]));
     assert!(!store.still_valid(&action));
 }
 
@@ -203,6 +285,7 @@ fn leftovers() -> ProcTable {
     ProcTable {
         live: HashMap::new(),
         closed: vec![procs("b", 2, Some("/p/b"), vec![group("g", &[(12, 1)])])],
+        ..Default::default()
     }
 }
 
@@ -238,6 +321,7 @@ fn old_leftover_session_keeps_its_closed_entry_across_restart_and_refresh() {
     store.set_procs(ProcTable {
         live: HashMap::new(),
         closed: vec![procs("old", 1, None, vec![group("g", &[(12, 1)])])],
+        ..Default::default()
     });
     store.refresh(SystemTime::now());
     let mut ids: Vec<String> = store

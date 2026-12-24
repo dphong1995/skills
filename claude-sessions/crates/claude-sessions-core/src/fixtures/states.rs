@@ -13,7 +13,7 @@ use crate::procs::ProcTable;
 use crate::pull_requests::PRRef;
 use crate::quota::Quota;
 use crate::store::{
-    BackgroundRow, ItemTone, LinkItem, LinkKind, LinkSection, NewMark, SendKey, SendKind,
+    BackgroundRow, ItemTone, LinkItem, LinkKind, LinkSection, NewMark, SendKey, SendKind, SendState,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -1360,6 +1360,7 @@ fn procs_store(dir: &Path, now: SystemTime) -> Fx {
                 started,
             ),
         ],
+        outside_cmux: HashMap::new(),
     };
     f.store.set_procs(table);
     f.store.closed = ClosedSessions::new(vec![
@@ -1422,6 +1423,67 @@ pub fn state_stop_armed(dir: &Path, now: SystemTime) -> State {
     f.hover();
     f.panel.stop_armed.insert("b".into(), now);
     f.done()
+}
+
+// ---- ending a session that runs outside cmux ----
+
+/// A waiting session outside cmux with a two-line title, a finished one outside cmux and a finished one in cmux. `w` is the
+/// row whose end control the states show.
+fn end_store(dir: &Path, now: SystemTime) -> Fx {
+    let mut f = Fx::new(dir, now);
+    f.waiting(
+        "w",
+        "input needed",
+        75.0,
+        "Thêm bộ lọc theo site cho dashboard và viết thêm test cho trường hợp site chưa có dữ liệu nào",
+        BACKEND,
+    );
+    f.session("d", "idle", 600.0, "Sửa lỗi đăng nhập", FRONTEND);
+    f.session("c", "idle", 1800.0, "ocr-service-a1", OCR);
+    f.refresh(0.0);
+    // The end control needs a session no older than its process.
+    for s in &mut f.store.sessions {
+        s.started = Some(now);
+    }
+    f.store.set_procs(ProcTable {
+        outside_cmux: HashMap::from([("w".to_string(), (101, 1)), ("d".to_string(), (102, 1))]),
+        ..ProcTable::default()
+    });
+    f.hover();
+    f
+}
+
+/// `end_store` with the kill of `w` in `send`.
+fn end_sent(dir: &Path, now: SystemTime, send: SendState) -> State {
+    let mut f = end_store(dir, now);
+    let key = SendKey::kill("w", "end:w");
+    let t0 = f.at(0.0);
+    f.store.begin_send(key.clone(), t0);
+    if send == SendState::Failed {
+        f.store.finish_send(&key, false, t0);
+    }
+    f.done()
+}
+
+pub fn state_44_end_hover(dir: &Path, now: SystemTime) -> State {
+    let mut f = end_store(dir, now);
+    f.hover_row("w");
+    f.done()
+}
+
+pub fn state_44_end_armed(dir: &Path, now: SystemTime) -> State {
+    let mut f = end_store(dir, now);
+    f.hover_row("w");
+    f.panel.kill_armed.insert("end:w".into(), now);
+    f.done()
+}
+
+pub fn state_44_end_sending(dir: &Path, now: SystemTime) -> State {
+    end_sent(dir, now, SendState::Sending)
+}
+
+pub fn state_44_end_failed(dir: &Path, now: SystemTime) -> State {
+    end_sent(dir, now, SendState::Failed)
 }
 
 fn quota(
@@ -1635,6 +1697,10 @@ pub const STATES: &[(&str, StateFn)] = &[
     ("41-procs-closed-open", state_41_procs_closed_open),
     ("42-procs-armed", state_42_procs_armed),
     ("43-procs-collapsed-pill", state_43_procs_collapsed_pill),
+    ("44-end-hover", state_44_end_hover),
+    ("44-end-armed", state_44_end_armed),
+    ("44-end-sending", state_44_end_sending),
+    ("44-end-failed", state_44_end_failed),
     ("quota-1-normal", state_quota_1_normal),
     ("quota-2-warn", state_quota_2_warn),
     ("quota-3-high-forecast", state_quota_3_high_forecast),

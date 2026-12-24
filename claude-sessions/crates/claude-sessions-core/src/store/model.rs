@@ -303,6 +303,8 @@ pub struct Snapshot {
     pub closed_rows: Vec<ClosedRow>,
     /// Background jobs no cmux tab shows, newest first.
     pub background: Vec<BackgroundRow>,
+    /// Live session id -> (pid, start_us) of its claude, for the cards of sessions outside cmux.
+    pub outside_cmux: HashMap<String, (i32, u64)>,
     pub quota: Option<Quota>,
     pub unseen: HashMap<String, NewMark>,
     pub sends: HashMap<SendKey, (SendState, SystemTime)>,

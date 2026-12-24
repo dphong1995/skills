@@ -1,5 +1,6 @@
 //! One session row of an inset grouped list: status glyph, title, the state word and folder line, reply / task / activity
-//! lines and the right column (time, and `Trả lời` / `Dừng` while the row is hovered or selected). Rows of one section are
+//! lines and the right column (time, and `Trả lời` / `Dừng` while the row is hovered or selected; a session outside cmux has
+//! the end control `✕` there instead). Rows of one section are
 //! drawn as one rounded group, each row knowing its place in it. Blocks (approval, question, PR rows, chips) are drawn by their
 //! own modules at the rect `card_layout` placed them.
 
@@ -8,7 +9,7 @@ use crate::hits::{Target, is_armed};
 use crate::theme;
 use claude_sessions_core::layout::{
     BLOCK_GAP, Block, CARD_INSET, CARD_PAD_RIGHT, CARD_PAD_Y, CARD_W, CLOSED_CHILD_H, CardLayout,
-    FIELD_H, PANEL_PAD, REPLY_GAP, RIGHT_COLUMN, SPARKLE_W, SUB_H, TEXT_W, TITLE_LINE_H,
+    FIELD_H, PANEL_PAD, REPLY_GAP, SPARKLE_W, SUB_H, TEXT_W, TITLE_LINE_H, right_column_w,
     state_label,
 };
 use claude_sessions_core::procs::{GroupKind, HEAVY_BYTES, SessionProcs, format_bytes};
@@ -151,7 +152,7 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
     let sub = Rect::new(
         CARD_INSET,
         CARD_PAD_Y + layout.title_h,
-        TEXT_W - RIGHT_COLUMN,
+        TEXT_W - right_column_w(snap, &s.id),
         SUB_H,
     );
     let label = state_label(s);
@@ -368,10 +369,14 @@ fn reply_editor(c: &mut Canvas, s: &Session, ctx: &Ctx, y: f64) {
 /// The time at the right end of the title line and, while the row is `active` (hovered or keyboard-selected), the quick
 /// button before it: `Trả lời` on a finished row, `Dừng` on a running one. An armed `Dừng` is the red capsule `Dừng?`, in the
 /// time's place, and stays until it lapses; a send in flight or done shows its face on the button whether or not the row is
-/// active.
+/// active. A session outside cmux has the end control there instead, in every state.
 fn right_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool) {
     let (snap, panel, now) = (ctx.view.snap, ctx.view.panel, ctx.view.now);
     let right = CARD_W - CARD_PAD_RIGHT;
+    if snap.outside_cmux.contains_key(&s.id) {
+        end_column(ctx, c, s, active);
+        return;
+    }
     let quick = if s.can_ask_claude() {
         Some(("arrowshape.turn.up.left", Target::Reply(s.id.clone())))
     } else if s.shown_status() == "busy" {
@@ -411,15 +416,8 @@ fn right_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool) {
         }
         return;
     }
-    let time = text::elapsed(s.since, now);
-    let time_w = ctx.text_w(&time, &theme::TIME_FONT).ceil();
-    c.label(
-        Rect::new(right - time_w, CARD_PAD_Y, time_w, TITLE_LINE_H),
-        &time,
-        theme::TIME_FONT,
-        theme::solid(ThemeColor::TextFaint),
-        Align::Right,
-    );
+    let (time, time_w) = time_text(ctx, s);
+    time_label(c, &time, time_w);
     let Some((symbol, target)) = quick else {
         return;
     };
@@ -443,5 +441,40 @@ fn right_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool) {
     let clickable = c.send_glyph(rect, slot, symbol, color);
     if clickable && in_cmux {
         c.hit(rect, target);
+    }
+}
+
+/// The time of the title line and its width.
+fn time_text(ctx: &Ctx, s: &Session) -> (String, f64) {
+    let time = text::elapsed(s.since, ctx.view.now);
+    let w = ctx.text_w(&time, &theme::TIME_FONT).ceil();
+    (time, w)
+}
+
+/// Draws `time`, `w` wide, at the right end of the title line.
+fn time_label(c: &mut Canvas, time: &str, w: f64) {
+    c.label(
+        Rect::new(CARD_W - CARD_PAD_RIGHT - w, CARD_PAD_Y, w, TITLE_LINE_H),
+        time,
+        theme::TIME_FONT,
+        theme::solid(ThemeColor::TextFaint),
+        Align::Right,
+    );
+}
+
+/// The right column of a session outside cmux: the time, with `✕` before it while the row is `active`; the other faces of the
+/// kill control take the time's place.
+fn end_column(ctx: &Ctx, c: &mut Canvas, s: &Session, active: bool) {
+    let (time, time_w) = time_text(ctx, s);
+    let place = proc_row::KillPlace {
+        top: CARD_PAD_Y,
+        idle_right: CARD_W - CARD_PAD_RIGHT - time_w - 6.0,
+        word: "Tắt?",
+        tip: "Tắt session (bấm hai lần)",
+        active,
+    };
+    let key = format!("end:{}", s.id);
+    if !proc_row::kill_faces(ctx, c, (&s.id, &key), place) {
+        time_label(c, &time, time_w);
     }
 }

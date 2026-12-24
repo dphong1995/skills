@@ -46,7 +46,7 @@ impl SendKey {
         }
     }
 
-    /// The kill control of `key` (a `ProcGroup::key`, `all:<session>` or `all`) of `session`.
+    /// The kill control of `key` (a `ProcGroup::key`, `all:<session>`, `all` or `end:<session>`) of `session`.
     pub fn kill(session: &str, key: &str) -> Self {
         SendKey {
             detail: Some(key.to_string()),
@@ -103,7 +103,8 @@ pub enum Action {
         session: String,
         tool_id: String,
     },
-    /// Stops the processes `targets` (`(pid, start time)` pairs as shown); `key` is the `ProcGroup::key`, `all:<session>` or `all`.
+    /// Stops the processes `targets` (`(pid, start time)` pairs as shown); `key` is the `ProcGroup::key`, `all:<session>`, `all` or
+    /// `end:<session>`.
     KillProcs {
         session: String,
         key: String,

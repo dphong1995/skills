@@ -23,8 +23,11 @@ pub const CARD_PAD_Y: f64 = 10.0;
 /// The 20 pt status icon sits at x 10 and 10 pt before the text: all card text starts here.
 pub const CARD_INSET: f64 = 40.0;
 pub const CARD_PAD_RIGHT: f64 = 12.0;
-/// Time label and the `Trả lời` / `Dừng` button beside it.
+/// Time label and the `Trả lời` / `Dừng` button beside it, on a card without the end control.
 pub const RIGHT_COLUMN: f64 = 64.0;
+/// The right column of a card outside cmux: wide enough for `Không tắt được`, the widest face of its end control.
+pub const END_COLUMN: f64 = 96.0;
+
 pub const TEXT_W: f64 = CARD_W - CARD_INSET - CARD_PAD_RIGHT;
 pub const SECTION_TITLE_H: f64 = 28.0;
 /// The title line; a title of two lines is taller.
@@ -449,6 +452,15 @@ impl CardLayout {
     }
 }
 
+/// The width the right column of session `id`'s card takes from its title and folder lines.
+pub fn right_column_w(snap: &Snapshot, id: &str) -> f64 {
+    if snap.outside_cmux.contains_key(id) {
+        END_COLUMN
+    } else {
+        RIGHT_COLUMN
+    }
+}
+
 pub fn card_layout(
     s: &Session,
     snap: &Snapshot,
@@ -467,7 +479,7 @@ fn card_layout_with(
     pitch: f64,
 ) -> CardLayout {
     let new = snap.unseen.get(&s.id).is_some_and(|n| n.claude);
-    let title_w = TEXT_W - RIGHT_COLUMN - if new { SPARKLE_W } else { 0.0 };
+    let title_w = TEXT_W - right_column_w(snap, &s.id) - if new { SPARKLE_W } else { 0.0 };
     let title_text_h = m.measure(s.title(), &TITLE_FONT, title_w.max(40.0), 2).h;
     let title_h = title_text_h.max(TITLE_LINE_H);
 

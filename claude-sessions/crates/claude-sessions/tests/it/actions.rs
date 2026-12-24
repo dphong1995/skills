@@ -601,6 +601,7 @@ fn procs_of(session: &str, key: &str, member: (i32, u64)) -> ProcTable {
     ProcTable {
         live: [(session.to_string(), procs)].into(),
         closed: vec![],
+        ..Default::default()
     }
 }
 

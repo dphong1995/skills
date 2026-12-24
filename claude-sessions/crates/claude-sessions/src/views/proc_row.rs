@@ -3,7 +3,8 @@
 //! column of what they belong to; there are no boxes, the list is plain text on the row's own fill.
 //!
 //! The kill control is one place with four faces: `✕` (only while the owner is hovered or selected), the red armed word
-//! (`Tắt`, `Tắt N`, `Tắt cả N`), `Đang tắt…` while the kill runs, `Không tắt được` for 3 s after a failure.
+//! (`Tắt`, `Tắt N`, `Tắt cả N`), `Đang tắt…` while the kill runs, `Không tắt được` for 3 s after a failure. The card of a
+//! session outside cmux draws the same faces in its right column.
 
 use super::{Canvas, Ctx};
 use crate::hits::{Target, is_armed};
@@ -58,13 +59,60 @@ pub fn kill_control(
     word: &str,
     active: bool,
 ) -> bool {
+    let place = KillPlace {
+        top: y + (CLOSED_CHILD_H - theme::ROW_BUTTON) / 2.0,
+        idle_right: CARD_W - CARD_PAD_RIGHT,
+        word,
+        tip: "Tắt (bấm hai lần)",
+        active,
+    };
+    kill_faces(ctx, c, (session, key), place)
+}
+
+/// Where a kill control sits and what it says. The armed, running and failed faces end at the row's right padding.
+pub struct KillPlace<'a> {
+    /// The top of every face.
+    pub top: f64,
+    /// The right edge of the idle `✕`.
+    pub idle_right: f64,
+    /// The armed face.
+    pub word: &'a str,
+    /// The hover text of the idle `✕`.
+    pub tip: &'a str,
+    /// Whether the idle `✕` shows.
+    pub active: bool,
+}
+
+/// The four faces of a kill control, placed by `place`. Returns as `kill_control` does.
+pub fn kill_faces(
+    ctx: &Ctx,
+    c: &mut Canvas,
+    (session, key): (&str, &str),
+    place: KillPlace,
+) -> bool {
     let (snap, panel, now) = (ctx.view.snap, ctx.view.panel, ctx.view.now);
     let right = CARD_W - CARD_PAD_RIGHT;
-    let btn_y = y + (CLOSED_CHILD_H - theme::ROW_BUTTON) / 2.0;
-    let send = snap.send_state(&SendKey::kill(session, key), now);
+    let top = place.top;
+    let send_key = SendKey::kill(session, key);
+    let mut send = snap.send_state(&send_key, now);
     let armed = is_armed(&panel.kill_armed, key, now);
+    // Armed after the failure was reported: the retry's first click.
+    if armed
+        && send == Some(SendState::Failed)
+        && snap
+            .sends
+            .get(&send_key)
+            .zip(panel.kill_armed.get(key))
+            .is_some_and(|((_, failed), armed)| armed > failed)
+    {
+        send = None;
+    }
+    let target = || Target::Kill {
+        session: session.to_string(),
+        key: key.to_string(),
+    };
     let capsule = |c: &mut Canvas, label: &str, fill: ThemeColor, text: ThemeColor| {
-        capsule(ctx, c, (right, btn_y), label, fill, text)
+        capsule(ctx, c, (right, top), label, fill, text)
     };
     match send {
         // A kill that went through stays `Đang tắt…` until the next scan no longer lists the process.
@@ -75,7 +123,7 @@ pub fn kill_control(
         Some(SendState::Failed) => {
             let label = "Không tắt được";
             let w = ctx.text_w(label, &theme::DANGER_FONT).ceil();
-            let rect = Rect::new(right - w, btn_y, w, theme::ROW_BUTTON);
+            let rect = Rect::new(right - w, top, w, theme::ROW_BUTTON);
             c.label(
                 rect,
                 label,
@@ -83,30 +131,18 @@ pub fn kill_control(
                 theme::solid(ThemeColor::Red),
                 Align::Right,
             );
-            c.hit(
-                rect,
-                Target::Kill {
-                    session: session.to_string(),
-                    key: key.to_string(),
-                },
-            );
+            c.hit(rect, target());
             true
         }
         None if armed => {
-            let rect = capsule(c, word, ThemeColor::Red, ThemeColor::White);
-            c.hit(
-                rect,
-                Target::Kill {
-                    session: session.to_string(),
-                    key: key.to_string(),
-                },
-            );
+            let rect = capsule(c, place.word, ThemeColor::Red, ThemeColor::White);
+            c.hit(rect, target());
             true
         }
-        None if active => {
+        None if place.active => {
             let rect = Rect::new(
-                right - theme::ROW_BUTTON,
-                btn_y,
+                place.idle_right - theme::ROW_BUTTON,
+                top,
                 theme::ROW_BUTTON,
                 theme::ROW_BUTTON,
             );
@@ -117,14 +153,8 @@ pub fn kill_control(
                 theme::solid(ThemeColor::TextSecondary),
                 Weight::Bold,
             );
-            c.tip(rect, "Tắt (bấm hai lần)");
-            c.hit(
-                rect,
-                Target::Kill {
-                    session: session.to_string(),
-                    key: key.to_string(),
-                },
-            );
+            c.tip(rect, place.tip);
+            c.hit(rect, target());
             false
         }
         None => false,

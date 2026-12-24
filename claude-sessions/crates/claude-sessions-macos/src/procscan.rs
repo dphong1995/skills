@@ -88,6 +88,8 @@ struct EnvInfo {
     session: Option<String>,
     claude_pid: Option<i32>,
     pwd: Option<String>,
+    /// `CMUX_SURFACE_ID` is set and not empty; `None` when the environment is not readable or empty.
+    in_cmux: Option<bool>,
 }
 
 pub struct Scanner {
@@ -146,6 +148,7 @@ impl Scanner {
                 proc.session = info.session;
                 proc.claude_pid = info.claude_pid;
                 proc.pwd = info.pwd;
+                proc.in_cmux = info.in_cmux;
             }
             procs.push(proc);
         }
@@ -377,15 +380,21 @@ fn read_procargs(pid: i32, buffer: &mut [u8]) -> Option<EnvInfo> {
         session: None,
         claude_pid: None,
         pwd: None,
+        in_cmux: None,
     };
     for entry in strings.take_while(|s| !s.is_empty()) {
         let entry = String::from_utf8_lossy(entry);
+        info.in_cmux.get_or_insert(false);
         if let Some(v) = entry.strip_prefix("CLAUDE_CODE_SESSION_ID=") {
             info.session = Some(v.to_string());
         } else if let Some(v) = entry.strip_prefix("CLAUDE_PID=") {
             info.claude_pid = v.parse().ok();
         } else if let Some(v) = entry.strip_prefix("PWD=") {
             info.pwd = Some(v.to_string());
+        } else if let Some(v) = entry.strip_prefix("CMUX_SURFACE_ID=")
+            && !v.is_empty()
+        {
+            info.in_cmux = Some(true);
         }
     }
     Some(info)
@@ -556,6 +565,30 @@ mod tests {
         assert!(p.rss > 0);
         assert!(p.start_us > 0);
         assert_eq!(scan.own_pid, std::process::id() as i32);
+    }
+
+    #[test]
+    fn scan_tells_cmux_from_other_terminals() {
+        // Not `sleep` for the first three: see `scan_sees_child_with_session_env`.
+        let python = |surface: Option<&str>| {
+            let mut c = tagged("python3", &["-c", "import time;time.sleep(30)"], &unique());
+            match surface {
+                Some(v) => c.env("CMUX_SURFACE_ID", v),
+                None => c.env_remove("CMUX_SURFACE_ID"),
+            };
+            Guard(c.spawn().unwrap())
+        };
+        let set = python(Some("x"));
+        let unset = python(None);
+        let empty = python(Some(""));
+        let hidden = Guard(tagged("/bin/sleep", &["30"], &unique()).spawn().unwrap());
+        std::thread::sleep(Duration::from_millis(500)); // the `python3` shim execs the real binary
+        let scan = Scanner::new().scan();
+        let in_cmux = |c: &Guard| find(&scan, c.0.id() as i32).in_cmux;
+        assert_eq!(in_cmux(&set), Some(true));
+        assert_eq!(in_cmux(&unset), Some(false));
+        assert_eq!(in_cmux(&empty), Some(false));
+        assert_eq!(in_cmux(&hidden), None);
     }
 
     #[test]
