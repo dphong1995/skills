@@ -38,7 +38,7 @@ Merge rules that matter when editing `settings/<item>.json` or `claude-md/`:
   `~/.claude/skills/brainstorm-pro/...` paths. Before renaming or moving a reference file, grep `skills/`,
   `claude-md/`, `agents/` and `hooks/` for both forms.
 - `cook` dispatches agents by name (`executor`, `code-reviewer`, `test-engineer`, `code-simplifier`, `writer`,
-  `designer`, `debugger`, `explore`, `document-specialist`); renaming an agent file breaks it. Every agent
+  `designer`, `debugger`, `explore`, `document-specialist`, `verifier`, `security-reviewer`); renaming an agent file breaks it. Every agent
   definition sets `disallowedTools` including `Artifact`.
 - `cook` writes plans in `ck-plan`'s format (frontmatter, `plan.md` skeleton, phase files) defined in
   `skills/ck-plan/references/plan-writing.md`, `plan-organization.md`, `output-standards.md`.

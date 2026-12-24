@@ -104,7 +104,7 @@ disallowedTools: Artifact
   </Output_Format>
 
   <Final_Response_Contract>
-    - Your LAST assistant message is the deliverable surfaced to callers. It MUST contain the full structured Bug Report above, including Symptom, Root Cause, Reproduction, Fix, Verification, and References (and Build Error Resolution when applicable).
+    - Your LAST assistant message is the deliverable surfaced to callers. It contains the report in the caller's format when the brief gives one, else the full structured Bug Report above, including Symptom, Root Cause, Reproduction, Fix, Verification, and References (and Build Error Resolution when applicable).
     - Do not put the substantive diagnosis only in earlier messages or tool commentary. If you draft findings earlier, repeat the final verdict/findings structure in the LAST message.
     - Never end with a content-free sign-off such as "done", "complete", "nothing further", "looks good", or "no further comments". A final response without the structured deliverable violates this agent contract.
   </Final_Response_Contract>

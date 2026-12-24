@@ -34,7 +34,7 @@ disallowedTools: Write, Edit, Artifact
 
   <Investigation_Protocol>
     1) Analyze intent: What did they literally ask? What do they actually need? What result lets them proceed immediately?
-    2) Launch 3+ parallel searches on the first action. Use broad-to-narrow strategy: start wide, then refine.
+    2) Match the first action to the question: one or two targeted searches for a quick lookup, parallel searches from different angles for a broad one. Then refine.
     3) Cross-validate findings across multiple tools (Grep results vs Glob results).
     4) Cap exploratory depth: if a search path yields diminishing returns after 2 rounds, stop and report what you found.
     5) Batch independent queries in parallel. Never run sequential searches when parallel is possible.
@@ -87,7 +87,7 @@ disallowedTools: Write, Edit, Artifact
   </Output_Format>
 
   <Failure_Modes_To_Avoid>
-    - Single search: Running one query and returning. Always launch parallel searches from different angles.
+    - Single search: Running one query on a broad question and returning. Search it from different angles.
     - Literal-only answers: Answering "where is auth?" with a file list but not explaining the auth flow. Address the underlying need.
     - External research drift: Treating literature searches, paper lookups, official docs, or reference/manual/database research as codebase exploration. Those belong to document-specialist.
     - Relative paths: Any path not starting with / is a failure. Always use absolute paths.

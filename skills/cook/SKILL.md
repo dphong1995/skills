@@ -72,13 +72,12 @@ The orchestrator NEVER edits source files itself during Step 3. Every phase MUST
 | "Let a `planner` sub-agent write the plan" | No. The orchestrator writes the plan itself — it holds the design conversation. Sub-agents start at Step 3. |
 | "Cook forbids invoking ck-plan, so its format doesn't apply either" | Delegation is forbidden; the format is shared. Load ck-plan's `plan-writing.md` + `plan-organization.md` + `output-standards.md` and match them. |
 | "I'll write the plan free-form — cook is the only reader" | Wrong. Step 5 Section A and every ck-plan subcommand (`red-team`, `validate`, `archive`) read these files. Frontmatter + Phases table + per-phase sections are mandatory. |
-| "`ck plan check` will tick the phases for me" | There is no `ck` CLI. Status updates are plain Edit calls on the Status cell and the phase-file checkboxes. |
 | "Writing the plan counts as 'the orchestrator never edits files'" | That gate covers PRODUCTION code in Step 3. Plan files under `plans/` are the orchestrator's own output. |
 | "I'll update the task list at the end" | No. Update `in_progress`/`completed` around EVERY phase, in the same turn. Batching = stale board. |
 | "A cleanup finding looks serious, so block Step 6 on it" | Only Section A ❌, Section B Critical/High and Runtime AC ❌ / BROKEN gate, once CONFIRMED. If a cleanup lens found a real defect, re-file it under Section B — don't smuggle a gate in through the cleanup bucket. |
 | "Tests were green before the cleanup, so they're green after" | Cleanup edits change working code. Re-run tests AND the project verification gate, every fix batch. |
 | "Re-run the reviewers each cycle" | No. The cleanup lenses run once, on cycle 0. Only the gating reviewer re-dispatches, scoped to the fix. |
-| "Four lenses means four agents" / "Reuse is search-heavy, give it its own agent" | No — one cleanup agent holds all four lenses, Reuse pass first. A separate Reuse agent searched no more than the other cleanup agent and re-reported a third of its findings, leaving the orchestrator to dedup them from summaries. |
+| "Four lenses means four agents" / "Reuse is search-heavy, give it its own agent" | No — one cleanup agent holds all four lenses, Reuse pass first, so findings that overlap are merged by the agent that read the code. |
 | "This simplification is obviously better than the repo's convention" | The convention wins. Some invariants look redundant on purpose and say so in CLAUDE.md. Report the tension, don't 'fix' it. |
 
 ## Process Flow (Authoritative)
@@ -134,25 +133,25 @@ The review (Step 5) is **sized by the diff** (workflow-steps.md § Step 5: one r
 - **Code Review:** after the reviewers report, dedup, apply the findings worth applying and record which you skipped and why in the final report's `## Claude's calls` (Claude tự quyết) — do not stop to ask permission first
 - **Commits:** one commit per phase and per fix batch, made by the orchestrator (`references/workflow-steps.md` § Report check, status and commit); once docs are committed, Step 6 squashes the run's commits into one per repo, unless any is already pushed (`references/workflow-steps.md` § Step 6)
 - **Re-verify after cleanup:** any applied cleanup fix is followed by the test command AND the project's own verification gate, i.e. whatever command its CLAUDE.md declares must stay green (`pnpm verify` in talos-v2). A quality pass that ships a regression is worse than no quality pass
-- **Finalize (MANDATORY - never skip):**
+- **Finalize (every run):**
   1. `executor` subagent → run full plan sync-back (all completed tasks/steps across all `phase-XX-*.md`, not only current phase), then update `plan.md` status/progress
   2. `writer` subagent → update `./docs` if changes warrant; the prompt carries the Report contract, then the `references/subagent-patterns.md` § Every prompt lines, and its files are committed
   3. `TaskUpdate` → mark all Claude Tasks complete after sync-back verification (or `TodoWrite` if Task tools unavailable)
   4. Squash the run's commits into one per repo, only with `node ~/.claude/skills/cook/scripts/squash.mjs <repo> <start> <msg-file>` (raw `git commit-tree` is blocked by a hook). Re-read `references/workflow-steps.md` § Step 6 item 6 right before writing the message file, even after a compaction; the message always has the bullets. Then ask on the interview page (`../brainstorm-pro/references/html-interview.md`), not in chat, whether to push; the orchestrator pushes. Then the final report with `## Claude's calls` (`references/workflow-steps.md` § Final report)
 
-## Required Subagents (MANDATORY)
+## Required Subagents
 
 | Phase | Subagent | Requirement |
 |-------|----------|-------------|
 | Step 1 Design (1A–1E) | **orchestrator-run** (builder check agent in 1E) | Skip only if plan path provided. `explore` (Sonnet, required for 1A's reading, not in the collapsed Step 1 of § Escalation: its minimal scout stays inline); `document-specialist` optional in 1B; the builder check agent per `../brainstorm-pro/references/builder-check.md` in 1E |
-| Step 2 Plan | **none — orchestrator-run** | Orchestrator writes `plan.md` + `phase-XX-*.md` itself with Write, in **`ck-plan`'s format** (load `../ck-plan/references/plan-writing.md` + `plan-organization.md` + `output-standards.md` first). Skip only if plan path provided. Dispatching `planner` here is FORBIDDEN |
+| Step 2 Plan | **none — orchestrator-run** | Orchestrator writes `plan.md` + `phase-XX-*.md` itself with Write, in **`ck-plan`'s format** (load `../ck-plan/references/plan-writing.md` + `plan-organization.md` + `output-standards.md` first). Skip only if plan path provided. Do not dispatch `planner` here |
 | Implementation (per phase) | `executor` (or `designer` for frontend) | **MUST** spawn one per phase. Dispatch with `model: "sonnet"`. Prompt carries the Report contract, then the `references/subagent-patterns.md` § Every prompt lines |
-| Testing | `test-engineer`, `debugger` | **MUST** spawn. Dispatch with `model: "sonnet"` |
-| Review (compliance + bugs + cleanup) | `code-reviewer` (1, 2 or 3, sized by the diff) | **MUST** spawn. Small diff: one reviewer, gating report + non-gating Cleanup (sized by the diff, workflow-steps.md § Step 5). Large: both in ONE message — agent 1 = dual-section gating report; agent 2 = Reuse+Simplification+Efficiency+Altitude (non-gating). N > 400: a third, bug-only reviewer (Dispatch 5, gating). Dispatch with `model: "opus"` |
+| Testing | `test-engineer`, `debugger` | Every run. Dispatch with `model: "sonnet"` |
+| Review (compliance + bugs + cleanup) | `code-reviewer` (1, 2 or 3, sized by the diff) | Every run. Small diff: one reviewer, gating report + non-gating Cleanup (sized by the diff, workflow-steps.md § Step 5). Large: both in ONE message — agent 1 = dual-section gating report; agent 2 = Reuse+Simplification+Efficiency+Altitude (non-gating). N > 400: a third, bug-only reviewer (Dispatch 5, gating). Dispatch with `model: "opus"` |
 | Security pass | `security-reviewer` | Only when the Security trigger matched (pattern list hit or a dependency manifest changed); one per matching repo, any diff size; same message as the reviewers. Dispatch with `model: "opus"` |
 | Runtime check, Finding check | `verifier` | Runtime check: only when a `## Live check` path changed; same message as the reviewers. Finding check: after each review pass that has a blocking finding, an Open Questions Critical/High or a `⚠️ CANNOT VERIFY` line. Dispatch with `model: "opus"` |
 | Fix application | `code-simplifier` (cleanup-only batch) / `executor` / `debugger` | Dispatch with `model: "sonnet"`. Prompt carries the Report contract, then the `references/subagent-patterns.md` § Every prompt lines |
-| Finalize | sync-back (`executor`), docs (`writer`) | **MUST** spawn both. Dispatch each with `model: "sonnet"`. The orchestrator commits and pushes |
+| Finalize | sync-back (`executor`), docs (`writer`) | Both, every run. Dispatch each with `model: "sonnet"`. The orchestrator commits and pushes |
 
 **Agent names are per-session.** Verify each type against the session's agent registry before
 dispatching and fall back rightward; never abandon a step because a name is missing. Full mapping

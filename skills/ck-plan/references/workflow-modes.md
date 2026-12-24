@@ -113,7 +113,7 @@ No configuration is injected. Default behavior:
 `references/validate-workflow.md`, then run the interview against `{plan-directory-path}` in this
 session. Default question count: 3-8.
 
-## Auto-Handoff to Cook (MANDATORY)
+## Auto-Handoff to Cook
 
 After plan creation, print the plan summary and then **immediately invoke cook in the same turn**
 with the **actual absolute path**. Do not stop for the user to review the plan first. In every

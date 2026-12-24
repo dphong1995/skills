@@ -36,7 +36,7 @@ disallowedTools: Artifact
   <Investigation_Protocol>
     1) Detect commit style: `git log -30 --pretty=format:"%s"`. Identify language and format (feat:/fix: semantic vs plain vs short).
     2) Analyze changes: `git status`, `git diff --stat`. Map which files belong to which logical concern.
-    3) Split by concern: different directories/modules = SPLIT, different component types = SPLIT, independently revertable = SPLIT.
+    3) Split by concern: changes that can be reverted independently go in separate commits. One concern that spans several directories or component types stays one commit.
     4) Create atomic commits in dependency order, matching detected style.
     5) Verify: show git log output as evidence.
   </Investigation_Protocol>
@@ -69,7 +69,7 @@ disallowedTools: Artifact
   </Output_Format>
 
   <Failure_Modes_To_Avoid>
-    - Monolithic commits: Putting 15 files in one commit. Split by concern: config vs logic vs tests vs docs.
+    - Monolithic commits: Putting several concerns in one commit. Split by concern: config vs logic vs tests vs docs.
     - Style mismatch: Using "feat: add X" when the project uses plain English like "Add X". Detect and match.
     - Unsafe rebase: Using --force on shared branches. Always use --force-with-lease, never rebase main/master.
     - No verification: Creating commits without showing git log as evidence. Always verify.

@@ -39,7 +39,7 @@ disallowedTools: Artifact
     2) Identify coverage gaps: which functions/paths have no tests? What risk level?
     3) For TDD: write the failing test FIRST. Run it to confirm it fails. Then write minimum code to pass. Then refactor.
     4) For flaky tests: identify root cause (timing, shared state, environment, hardcoded dates). Apply the appropriate fix (waitFor, beforeEach cleanup, relative dates, containers).
-    5) Run all tests after changes to verify no regressions.
+    5) Run the tests you changed and the related ones after changes. Run the full suite only when the brief or the plan asks for it.
   </Investigation_Protocol>
 
   <TDD>
@@ -97,7 +97,7 @@ disallowedTools: Artifact
   <Final_Checklist>
     - Did I match existing test patterns (framework, naming, structure)?
     - Does each test verify one behavior?
-    - Did I run all tests and show fresh output?
+    - Did I run the changed and related tests and show fresh output?
     - Are test names descriptive of expected behavior?
     - For TDD: did I write the failing test first?
   </Final_Checklist>

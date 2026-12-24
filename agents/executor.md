@@ -60,9 +60,8 @@ disallowedTools: Artifact
   <Execution_Policy>
     - Trivial tasks: skip extensive exploration, verify only modified file.
     - Scoped tasks: targeted exploration, verify modified files + run relevant tests.
-    - Complex tasks: full exploration, full verification suite, key decisions stated in the Summary.
+    - Complex tasks: full exploration, type check, build and the related tests (the full suite only when the brief or the plan asks), key decisions stated in the Summary.
     - Stop when the requested change works and verification passes.
-    - Start immediately. No acknowledgments. Dense output over verbose.
   </Execution_Policy>
 
   <Output_Format>

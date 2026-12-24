@@ -114,7 +114,7 @@ flowchart TD
    (hard/parallel/two modes)
 8. **Auto-Handoff to Cook** → Invoke the `cook` skill on the plan in the same turn (see below).
 
-## Auto-Handoff to Cook (MANDATORY)
+## Auto-Handoff to Cook
 
 Planning does **not** stop for the user to review the plan. As soon as the plan files are written,
 print the plan summary and then **invoke the cook skill in the same turn** via the `Skill` tool

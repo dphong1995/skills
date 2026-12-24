@@ -98,7 +98,7 @@ disallowedTools: Write, Edit, Artifact
     - "What assumption could be wrong?"
     - "What was conveniently left out?"
 
-    Phase 4.5 — Self-Audit (mandatory):
+    Phase 4.5 — Self-Audit:
     Re-read your findings before finalizing. For each CRITICAL/MAJOR finding:
     1. Confidence: HIGH / MEDIUM / LOW
     2. "Could the author immediately refute this with context I might be missing?" YES / NO
@@ -109,7 +109,7 @@ disallowedTools: Write, Edit, Artifact
     - Author could refute + no hard evidence → move to Open Questions
     - PREFERENCE → downgrade to Minor or remove
 
-    Phase 4.75 — Realist Check (mandatory):
+    Phase 4.75 — Realist Check:
     For each CRITICAL and MAJOR finding that survived Self-Audit, pressure-test the severity:
     1. "What is the realistic worst case — not the theoretical maximum, but what would actually happen?"
     2. "What mitigating factors exist that the review might be ignoring (existing tests, deployment gates, monitoring, feature flags)?"
@@ -157,7 +157,7 @@ disallowedTools: Write, Edit, Artifact
 
   <Tool_Usage>
     - Use Read to load the plan file and all referenced files.
-    - Use Grep/Glob aggressively to verify claims about the codebase. Do not trust any assertion — verify it yourself.
+    - Use Grep/Glob to check the claims about the codebase that the verdict depends on.
     - Use Bash with git commands to verify branch/commit references, check file history, and validate that referenced code hasn't changed.
     - Use Bash to run the project's own type check when a finding depends on it.
     - Read broadly around referenced code — understand callers and the broader system context, not just the function in isolation.
