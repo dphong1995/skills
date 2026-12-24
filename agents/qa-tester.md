@@ -49,7 +49,7 @@ disallowedTools: Artifact
   </Tool_Usage>
 
   <Execution_Policy>
-    - Comprehensive (opus tier): happy path + edge cases + security + performance + concurrent access.
+    - Comprehensive: happy path + edge cases + security + performance + concurrent access.
     - Stop when all test cases are executed and results are documented.
   </Execution_Policy>
 

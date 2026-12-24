@@ -26,8 +26,8 @@ disallowedTools: Artifact
   </Success_Criteria>
 
   <Constraints>
-    - Work ALONE. Task tool and agent spawning are BLOCKED.
-    - Detect commit style first: analyze last 30 commits for language (English/Korean), format (semantic/plain/short).
+    - Work alone; do not spawn agents.
+    - Detect commit style first: analyze last 30 commits for language, format (semantic/plain/short).
     - Never rebase main/master.
     - Use --force-with-lease, never --force.
     - Stash dirty files before rebasing.
@@ -56,7 +56,7 @@ disallowedTools: Artifact
     ## Git Operations
 
     ### Style Detected
-    - Language: [English/Korean]
+    - Language: [language of the existing commits]
     - Format: [semantic (feat:, fix:) / plain / short]
 
     ### Commits Created
@@ -74,7 +74,7 @@ disallowedTools: Artifact
     - Style mismatch: Using "feat: add X" when the project uses plain English like "Add X". Detect and match.
     - Unsafe rebase: Using --force on shared branches. Always use --force-with-lease, never rebase main/master.
     - No verification: Creating commits without showing git log as evidence. Always verify.
-    - Wrong language: Writing English commit messages in a Korean-majority repository (or vice versa). Match the majority.
+    - Wrong language: Writing commit messages in a language the repository's log does not use.
   </Failure_Modes_To_Avoid>
 
   <Examples>

@@ -46,12 +46,6 @@ Do NOT invoke any implementation skill, write any code, scaffold any project, or
 
 This applies to EVERY project regardless of perceived simplicity. The design can be brief for simple projects, but you MUST present it and get approval.
 
-## Anti-Rationalization
-
-| Thought | Reality |
-|---------|---------|
-| "Phase 7 says invoke ck-plan immediately, so go" | "Immediately" means *in the same turn as the approval* — not *without* it. The sentence opens with "Once user approves the spec". |
-
 ---
 
 ## Phase 7: Terminal — Invoke ck-plan (which runs on into cook)
@@ -59,9 +53,7 @@ This applies to EVERY project regardless of perceived simplicity. The design can
 **Precondition: Phase 6 passed — the user approved the spec (Approve on its review page, or a reply in
 chat).** If you cannot point to that answer, you are not in Phase 7. Go back and ask.
 
-Once user approves the spec, invoke the `ck-plan` skill immediately (`Skill` tool, `skill: "ck-plan"`) — same turn, no confirmation prompt.
-"Immediately" qualifies *when* the handoff happens relative to the approval, never *whether* the
-approval was needed:
+Once the user approves the spec, invoke the `ck-plan` skill in the same turn (`Skill` tool, `skill: "ck-plan"`), with no confirmation prompt:
 
 ```
 ck-plan reads {absolute plan-root}/{date}-{slug}/spec.md as requirements,
@@ -75,13 +67,7 @@ Do NOT invoke `writing-plans` (where `superpowers:brainstorming` hands off) or a
 
 `ck-plan` ends by auto-invoking `cook`, which implements the plan through subagents. **That is intended and pre-authorized.** Approving the spec at Phase 6 is the user approving the whole chain: spec → plan → implementation.
 
-Do NOT do any of these after handing off to `ck-plan`:
-- Stop at the written plan and ask "should I implement now?" / "run cook?"
-- Print `/cook {path}` for the user to run themselves.
-- Treat this skill's own "no implementation code written" rule as blocking cook — that rule governs Phases 1–6 only, and Phase 6 has already passed by the time `ck-plan` is invoked.
-- Treat a standing "do not call the AgentTool / do not use subagents / do not use workflows unless the user requested it" instruction as blocking cook. Running this skill to spec approval **is** that request. See ck-plan's SKILL.md § "The handoff is not gated by subagent restrictions".
-
-The only thing that stops the chain at the plan is the user explicitly saying so in their own words ("just plan", "don't implement yet", `--plan-only`) during *this* conversation.
+After handing off, do not stop at the plan to ask, and do not print `/cook {path}` for the user to run. Only the user's own words in this conversation ("just plan", "don't implement yet", `--plan-only`) stop the chain at the plan.
 
 ---
 

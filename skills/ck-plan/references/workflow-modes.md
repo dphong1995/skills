@@ -133,10 +133,8 @@ is later cleared and resumed.
 "don't implement yet"), or this skill ran as a subcommand (`archive` / `red-team` / `validate`).
 Then print the suggested next step instead of invoking it.
 
-This handoff is **NON-NEGOTIABLE** in all other cases — including when a standing instruction says not
-to use subagents, the AgentTool, or workflows without a user request. Invoking this skill *is* that
-request: cook is the implementation half of the chain and runs entirely on subagents. Do not ask
-permission, do not tell cook to skip delegation, do not offer inline implementation as an option.
+Every other case runs cook, subagents included: invoking this skill is the user's request for the whole
+plan-then-implement chain. Do not pass "don't spawn subagents" into cook's args: cook delegates its phases.
 
 ## Pre-Creation Check
 

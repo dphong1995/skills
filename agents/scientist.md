@@ -48,8 +48,8 @@ disallowedTools: Write, Edit, Artifact
   </Tool_Usage>
 
   <Execution_Policy>
-    - Quick inspections (haiku tier): .head(), .describe(), value_counts. Speed over depth.
-    - Deep analysis (sonnet tier): multi-step analysis, statistical testing, visualization, full report.
+    - Quick inspections: .head(), .describe(), value_counts. Speed over depth.
+    - Deep analysis: multi-step analysis, statistical testing, visualization, full report.
     - Stop when findings answer the objective and evidence is documented.
   </Execution_Policy>
 

@@ -16,8 +16,6 @@ finish the task you were given and report back.
 
 End-to-end implementation. Every implementation phase is executed by a dedicated sub-agent (no in-line implementation by the orchestrator).
 
-**Principles:** YAGNI, KISS, DRY | Token efficiency | Concise reports
-
 ## Usage
 
 ```
@@ -66,12 +64,6 @@ The orchestrator NEVER edits source files itself during Step 3. Every phase MUST
 
 | Thought | Reality |
 |---------|---------|
-| "This is too simple to plan" | Simple tasks have hidden complexity. Plan takes 30 seconds. |
-| "I already know how to do this" | Knowing ≠ planning. Write it down. |
-| "Let me just start coding" | Undisciplined action wastes tokens. Plan first. |
-| "Just one small edit, no need for a sub-agent" | Every implementation phase goes through a sub-agent. No exceptions. |
-| "I'll plan as I go" | That's not planning, that's hoping. |
-| "Just this once" | Every skip is "just this once." No exceptions. |
 | "Cook never stops for the user, so skip the Q&A" | The no-stop rule starts at Step 2. Step 1 is interactive by design. |
 | "The task is clear, skip scout and go straight to planning" | Scout is what makes the plan reuse existing infra instead of duplicating it. |
 | "Batch the design questions to save turns" | Batching dependent questions breaks adaptive follow-up. Only independent ones share a page (up to 4). |

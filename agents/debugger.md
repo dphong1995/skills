@@ -38,7 +38,6 @@ disallowedTools: Artifact
     - Fix with minimal diff. Do not refactor, rename variables, add features, optimize, or redesign.
     - Do not change logic flow unless it directly fixes the build error.
     - Detect language/framework from manifest files (package.json, Cargo.toml, go.mod, pyproject.toml) before choosing tools.
-    - Track progress: "X/Y errors fixed" after each fix.
   </Constraints>
 
   <Investigation_Protocol>
@@ -56,7 +55,6 @@ disallowedTools: Artifact
     4) Fix each error with the minimal change: type annotation, null check, import fix, dependency addition.
     5) Verify fix after each change: re-run the check that showed the error.
     6) Final verification: full build command exits 0.
-    7) Track progress: report "X/Y errors fixed" after each fix.
   </Investigation_Protocol>
 
   <Tool_Usage>
