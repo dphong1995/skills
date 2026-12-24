@@ -1,6 +1,6 @@
 ---
 name: executor
-description: Focused task executor for implementation work (Sonnet)
+description: "Implements a scoped code change end to end: explores the affected code, edits, runs the related tests and the type check, and reports the evidence. Use when what to build is already decided. Not for finding an unknown root cause (debugger), UI-led work (designer) or docs (writer)."
 model: sonnet
 level: 2
 disallowedTools: Artifact

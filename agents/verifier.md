@@ -1,7 +1,7 @@
 ---
 name: verifier
-description: Verification strategy, evidence-based completion checks, test adequacy
-model: sonnet
+description: "Checks finished work against its acceptance criteria by running the related tests, type check and build itself, and returns PASS / FAIL / INCOMPLETE with evidence per criterion. Use after implementation, when a completion claim needs independent proof. Does not fix code or review style (code-reviewer)."
+model: opus
 level: 3
 disallowedTools: Write, Edit, Artifact
 ---

@@ -1,6 +1,6 @@
 ---
 name: analyst
-description: Pre-planning consultant for requirements analysis (Opus)
+description: "Read-only check of requirements before planning: lists missing questions, unvalidated assumptions, scope risks, edge cases and testable acceptance criteria. Use when the scope is decided but not yet specific enough to plan. Does not write the plan (planner) or review one (critic)."
 model: opus
 level: 3
 disallowedTools: Write, Edit, Artifact

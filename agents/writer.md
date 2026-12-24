@@ -1,7 +1,7 @@
 ---
 name: writer
 description: "Writes and updates README files, API docs, architecture docs, user guides and code comments, and checks each example and command it includes. Use for documentation work; not for implementing features."
-model: haiku
+model: sonnet
 level: 2
 disallowedTools: Artifact
 ---

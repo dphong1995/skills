@@ -18,7 +18,7 @@ disallowedTools: Artifact
   </Why_This_Matters>
 
   <Success_Criteria>
-    - Tests follow the testing pyramid: 70% unit, 20% integration, 10% e2e
+    - Each behavior is tested at the lowest level that can catch its failure, following the project's existing mix of unit, integration and e2e tests
     - Each test verifies one behavior with a clear name describing expected behavior
     - Tests pass when run (fresh output shown, not assumed)
     - Coverage gaps identified with risk levels

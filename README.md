@@ -176,13 +176,13 @@ git add -A && git commit -m "..." && git push
 
 ```
 skills/
-├── brainstorm-pro/   Thiết kế feature: deep scout → Q&A từng câu một trên trang HTML cục bộ → viết spec theo
+├── brainstorm-pro/   Thiết kế feature: deep scout → Q&A từng vòng (tối đa 4 câu độc lập) trên trang HTML cục bộ → viết spec theo
 │                     section → user duyệt trên trang web (góp ý từng mục; phím tắt trên các trang, `?` liệt kê)
 │                     → gọi ck-plan. Phase 1 lưu snapshot Jira (Story/Epic), lập bảng truy vết AC và giao phần đọc code cho agent `explore` (Sonnet), luồng chính chỉ nhận báo cáo có `file:line` để bớt token; Phase 2 có thẻ phát lại và, với câu hỏi về cảm giác UI, một trang prototype sống có bộ chọn variant (lấy từ skill prototype của Emil Kowalski), Phase 5 có builder check. Luồng thiết kế nằm ở `references/design-flow.md`, dùng chung với cook. Gồm `assets/render-interview.mjs` + `assets/lib/` + `assets/page/`,
 │                     `tests/`, `DEVELOPING.md`
 ├── ck-plan/          Lập kế hoạch: research → phân tích codebase → plan.md + phase-XX-*.md (mẫu và luật viết trong `references/plan-writing.md`; Global Constraints, Review Focus, Interfaces; tự kiểm plan)
 │                     → tự động gọi cook
-├── cook/             Triển khai: mỗi phase một subagent, orchestrator commit sau mỗi phase → test → review theo kích thước diff (diff nhỏ 1 reviewer, diff lớn 2; thêm `security-reviewer` khi diff khớp mẫu nhạy cảm, thêm reviewer chỉ tìm bug khi diff > 400 dòng; thêm Runtime check do `verifier` chạy khi diff chạm đường dẫn trong mục `## Live check` của CLAUDE.md) → lỗi chặn được verifier xác minh trước khi sửa; lỗi có sẵn và plan bỏ sót vào mục Để bạn quyết → finalize: squash các commit của lần chạy thành một commit mỗi repo qua `scripts/squash.mjs`, có kiểm format message (bỏ qua nếu đã push), hỏi push
+├── cook/             Triển khai: mỗi phase một subagent (phase nhỏ orchestrator tự làm), orchestrator commit sau mỗi phase → test → review theo kích thước diff (diff nhỏ 1 reviewer, diff lớn 2; thêm `security-reviewer` khi diff khớp mẫu nhạy cảm, thêm reviewer chỉ tìm bug khi diff > 400 dòng; thêm Runtime check do `verifier` chạy khi diff chạm đường dẫn trong mục `## Live check` của CLAUDE.md) → lỗi chặn được verifier xác minh trước khi sửa; lỗi có sẵn và plan bỏ sót vào mục Để bạn quyết → finalize: squash các commit của lần chạy thành một commit mỗi repo qua `scripts/squash.mjs`, có kiểm format message (bỏ qua nếu đã push), hỏi push
 └── routing-bug-fixes-to-cook/
                       Cổng sau khi debug xong root cause: fix ≥ 3 file production, > 50 dòng
                       production (đếm gộp các repo) hoặc có nhiều cách sửa → gọi cook (Step 1 rút

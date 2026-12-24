@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Codebase search specialist for finding files and code patterns
+description: "Searches this codebase and returns absolute paths, the relevant lines and how the pieces connect. Use for \"where is X\", \"which files use Y\" and \"how does Z reach W\". Read-only; for library or external documentation use document-specialist."
 model: haiku
 level: 3
 disallowedTools: Write, Edit, Artifact

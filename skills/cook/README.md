@@ -1,6 +1,6 @@
 # Cook Skill
 
-End-to-end feature implementation. Every implementation phase is dispatched to a dedicated sub-agent — the orchestrator never edits production code in-line.
+End-to-end feature implementation. Implementation phases are dispatched to dedicated sub-agents; the orchestrator implements a small phase itself (at most 2 production files and about 50 production lines, with no independent phase beside it).
 
 ## Installation
 
@@ -53,7 +53,7 @@ From Step 2 onward it runs end to end without pausing (exceptions: SKILL.md § G
 |------|-----------|
 | Design (1A/1B reading only, plus the 1E builder check) | `explore` (Sonnet, required for 1A's reading; fallback `general-purpose`), `document-specialist` optional in 1B; builder check agent per `../brainstorm-pro/references/builder-check.md`; 1C/1D/1E are otherwise orchestrator-run |
 | Planning | **none** — orchestrator writes the plan itself from the approved design block, in `ck-plan`'s format |
-| Implementation (one per phase) | `executor` / `designer` (frontend) |
+| Implementation (one per phase; a small phase is orchestrator-run) | `executor` / `designer` (frontend) |
 | Testing | `test-engineer`, `debugger` |
 | Review (sized by the diff) | `code-reviewer` ×1 (small diff) or ×2 (large) — compliance (incl. `in scope` AC rows checked against the saved Jira text)+bugs (gating) / reuse+simplification+efficiency+altitude |
 | Fix application | `code-simplifier` (cleanup-only) / `executor` / `debugger` |
@@ -74,6 +74,7 @@ cook/
 
 ## Version
 
+5.11.0 - Step 3: the orchestrator may implement a small phase itself (at most 2 production files and about 50 production lines, no independent phase beside it); its tests, commit and review stay the same
 5.10.0 - Step 2 reads ck-plan's plan-writing.md (templates, step rules, shared self-review); Step 3 and the fix prompts get plan.md's Global Constraints; Step 5 Section A checks the Review Focus lines; tasks and sync-back follow the step checkboxes
 5.9.0 - Steps 3-6 borrow from superpowers subagent-driven-development: implementer report contract with status, orchestrator commits per phase and per fix batch, a review package reviewers read once (no test re-runs), a subagent boundary line plus SUBAGENT-STOP, `## Claude's calls` (Claude tự quyết) in the final report; Step 6 asks only about push
 5.8.0 - Step 1 reads the shared `brainstorm-pro/references/design-flow.md`; adds the playback card, the builder check and the Source (Nguồn) column

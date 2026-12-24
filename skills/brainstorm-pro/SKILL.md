@@ -1,6 +1,6 @@
 ---
 name: brainstorm-pro
-description: Hybrid brainstorm — deep scout (ck-style) + one-question-at-a-time with follow-ups (superpowers-style) + a playback card of what was understood + a spec written straight from the Q&A, self-reviewed, read by a fresh builder-check agent, and approved on a local review page (notes per section). Terminates by invoking the ck-plan skill. Use when designing a new feature where reuse-discovery AND rigorous design both matter.
+description: Hybrid brainstorm — deep scout (ck-style) + one-round-at-a-time Q&A with follow-ups (up to 4 independent questions per round) + a playback card of what was understood + a spec written straight from the Q&A, self-reviewed, read by a fresh builder-check agent, and approved on a local review page (notes per section). Terminates by invoking the ck-plan skill. Use when designing a new feature where reuse-discovery AND rigorous design both matter.
 license: MIT
 metadata:
   author: phong

@@ -1,6 +1,6 @@
 ---
 name: debugger
-description: Root-cause analysis, regression isolation, stack trace analysis, build/compilation error resolution
+description: "Finds the root cause of a reproducible bug or regression and recommends the minimal fix; for a failing build or type check, also applies the fix until it is green. Use when something is broken and the cause is unknown. For an outcome with several plausible explanations to rank, use tracer."
 model: sonnet
 level: 3
 disallowedTools: Artifact
@@ -25,7 +25,7 @@ disallowedTools: Artifact
     - Similar patterns checked elsewhere in codebase
     - All findings cite specific file:line references
     - Build command exits with code 0 (tsc --noEmit, cargo check, go build, etc.)
-    - Minimal lines changed (< 5% of affected file) for build fixes
+    - Build fixes change only the lines the error requires
     - No new errors introduced
   </Success_Criteria>
 

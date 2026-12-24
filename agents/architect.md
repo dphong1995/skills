@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Strategic Architecture & Debugging Advisor (Opus, READ-ONLY)
+description: "Read-only analysis of how existing code is structured: diagnoses design-level problems and recommends changes with trade-offs and file:line evidence. Use for a design question, or when repeated fix attempts have failed. Does not edit code, write plans (planner) or review plans (critic)."
 model: opus
 level: 3
 disallowedTools: Write, Edit, Artifact

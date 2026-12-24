@@ -1,6 +1,6 @@
 ---
 name: tracer
-description: Evidence-driven causal tracing with competing hypotheses, evidence for/against, uncertainty tracking, and next-probe recommendations
+description: "Explains why something happened when several causes are plausible: ranks competing hypotheses with evidence for and against, and names the next probe. Returns an explanation, not a fix. For a bug with a clear reproduction, use debugger."
 model: sonnet
 level: 3
 disallowedTools: Artifact

@@ -5,14 +5,14 @@
 - [Step 0: Setup](#step-0-setup)
 - [Step 1: Design (skip if plan path provided)](#step-1-design-skip-if-plan-path-provided)
 - [Step 2: Planning (orchestrator-run — skip if plan path provided)](#step-2-planning-orchestrator-run--skip-if-plan-path-provided)
-- [Step 3: Implementation (sub-agent per phase — MANDATORY)](#step-3-implementation-sub-agent-per-phase--mandatory)
+- [Step 3: Implementation (sub-agent per phase, small phases in-line)](#step-3-implementation-sub-agent-per-phase-small-phases-in-line)
 - [Step 4: Testing](#step-4-testing)
 - [Step 5: Combined Review — sized by the diff (MANDATORY)](#step-5-combined-review--sized-by-the-diff-mandatory)
 - [Step 6: Finalize](#step-6-finalize)
 - [Workflow Summary](#workflow-summary)
 - [Critical Rules](#critical-rules)
 
-Single workflow. Step 1 (Design) is run by the orchestrator; every implementation phase is dispatched to a sub-agent — the orchestrator never edits production code in-line during Step 3.
+Single workflow. Step 1 (Design) is run by the orchestrator; implementation phases are dispatched to sub-agents, except a small phase, which the orchestrator may implement itself (SKILL.md, the Step 3 HARD-GATE).
 
 **Task Tool Fallback:** `TaskCreate`/`TaskUpdate`/`TaskGet`/`TaskList` are CLI-only — unavailable in VSCode extension. If they error, still create the task list via `TodoWrite`. The task list is never skipped; only the tool used to hold it changes.
 
@@ -113,7 +113,7 @@ prompt, so write them to be read by an agent with no other context.
 
 Report the plan overview with its phases and continue straight to implementation — do not stop for approval.
 
-## Step 3: Implementation (sub-agent per phase — MANDATORY)
+## Step 3: Implementation (sub-agent per phase, small phases in-line)
 
 **Task hydration:**
 1. `TaskList` first — phase tasks exist only if cook already ran on this plan in this session (ck-plan creates none).
@@ -126,7 +126,8 @@ Cook commits on the current branch, except in two cases: the current branch is t
 Before dispatching phase 1, for every repo the plan touches, record and write down literally (shell variables do not survive between calls): `git rev-parse HEAD` (the Step 3 start commit — Step 5's size check needs it when the work is committed on the base branch itself), `git status --porcelain --untracked-files=all` (the files with changes from before this run), and `git hash-object <file>` for each of those files that exists as a regular file (record a deleted one as `deleted`).
 
 **Dispatch rules:**
-- **One sub-agent per phase.** Read the `phase-XX-*.md` file, extract scope/files/acceptance criteria, embed verbatim into the sub-agent prompt; paste plan.md's Global Constraints first (§ Report contract, **Global Constraints** paragraph).
+- **Small phase in-line.** A phase within the size limit of SKILL.md's Step 3 HARD-GATE may be implemented by the orchestrator. The start record, Global Constraints, task updates, § Report check (evidence for every Done-when item, file ownership) and the phase commit apply to it the same way; only the prompt and the report are skipped.
+- **One sub-agent per dispatched phase.** Read the `phase-XX-*.md` file, extract scope/files/acceptance criteria, embed verbatim into the sub-agent prompt; paste plan.md's Global Constraints first (§ Report contract, **Global Constraints** paragraph).
 - **Every-prompt lines.** Append the two lines from `subagent-patterns.md` § Every prompt (Batch independent reads, Subagent boundary) to every sub-agent prompt cook writes. End every Step 3 prompt with the § Report contract block, verbatim, then those two lines.
 - **MANDATORY `TaskUpdate` `in_progress` BEFORE every dispatch.** Mark the phase task `in_progress` immediately before spawning its sub-agent — never dispatch a phase whose task is still `pending`.
 - **Parallel when independent.** Phases with disjoint file ownership are dispatched in a single message with multiple `Agent` tool calls.
@@ -139,7 +140,7 @@ Before dispatching phase 1, for every repo the plan touches, record and write do
 The task list MUST be kept in lock-step with reality after EVERY phase: `in_progress` before dispatch, `completed` once its report passed the check and its commit landed (or nothing was left to commit, § Report check, status and commit). A phase awaiting an answer, a re-dispatch or a split stays `in_progress` (once split, the original task is deleted, the **Status handling** list in § Report check, status and commit) and does not block dispatching phases that do not depend on it. If you are about to move to Step 4 and any phase's task is not `completed`, STOP and settle it first. A phase is not "done" until its task status reflects it.
 </HARD-GATE>
 
-**Forbidden:** orchestrator using Edit/Write on production files during Step 3. If a sub-agent fails or returns incomplete work, dispatch another sub-agent (`debugger` / `executor`) — do not patch in-line. Commits, the Step 6 squash (`scripts/squash.mjs`: it moves the branch ref and leaves every file as it is) and the Step 6 push are bookkeeping, not edits. The orchestrator never runs a git command that changes file content (`revert`, `checkout`, `reset`, `stash`); the one exception is in Step 6: the fetch + merge (and `git merge --abort` on a conflict) the user's push rules require before a push.
+**Forbidden:** orchestrator using Edit/Write on production files during Step 3, except for a small phase it implements itself (SKILL.md, the Step 3 HARD-GATE). If a sub-agent fails or returns incomplete work, dispatch another sub-agent (`debugger` / `executor`) — do not patch in-line. Commits, the Step 6 squash (`scripts/squash.mjs`: it moves the branch ref and leaves every file as it is) and the Step 6 push are bookkeeping, not edits. The orchestrator never runs a git command that changes file content (`revert`, `checkout`, `reset`, `stash`); the one exception is in Step 6: the fetch + merge (and `git merge --abort` on a conflict) the user's push rules require before a push.
 
 ### Report contract
 
@@ -812,7 +813,7 @@ Legend: `[R]` = human gate
 
 ```
 0 → 1A scout → 1B research → 1C Q&A [R per round] → playback card [R] → 1D approaches → 1E design.md → builder check → review page [R, notes per section]
-  → 2 (orchestrator writes plan + self-review) → 3 (sub-agent per phase; NEEDS_CONTEXT question [R, only when hard to change]) → 4 (test sub-agent) → 5 (review sized by the diff: 1, 2 or 3 reviewers, plus a `security-reviewer` when the Security trigger matched; `verifier` for the Runtime check when a Live check path changed and the Finding check when there are blocking findings) → 6 (finalize sub-agents; push question [R], with its merge follow-up)
+  → 2 (orchestrator writes plan + self-review) → 3 (sub-agent per phase, small phases in-line; NEEDS_CONTEXT question [R, only when hard to change]) → 4 (test sub-agent) → 5 (review sized by the diff: 1, 2 or 3 reviewers, plus a `security-reviewer` when the Security trigger matched; `verifier` for the Runtime check when a Live check path changed and the Finding check when there are blocking findings) → 6 (finalize sub-agents; push question [R], with its merge follow-up)
 ```
 
 Human gates live in Step 1. Steps 2–6 run straight through (exceptions: `../SKILL.md` § Gates, marked `[R]` above).
@@ -822,8 +823,8 @@ If a plan path is provided at Step 0, skip Steps 1–2 and start at Step 3.
 
 - Never skip steps without explicit user instruction.
 - **STEP 1 IS NOT DELEGATED.** The design conversation (1C Q&A, 1D approaches, 1E design review) is run by the orchestrator. 1A's code reading runs in `explore`; sub-agents may assist in 1B, plus the builder check agent in 1E. Never write `spec.md`, never invoke `ck-plan` — Step 2 continues in this run.
-- **MANDATORY SUBAGENT DELEGATION:** Steps 3, 4, 5, 6 MUST spawn subagents via the `Agent` tool. DO NOT implement, test, or review directly. Resolve every type through `subagent-patterns.md` § Agent Name Mapping first.
-  - Step 3: `executor` / `designer` for frontend (one per phase)
+- **MANDATORY SUBAGENT DELEGATION:** Steps 3, 4, 5, 6 MUST spawn subagents via the `Agent` tool. DO NOT implement, test, or review directly; the one exception is a small Step 3 phase (SKILL.md, the Step 3 HARD-GATE). Resolve every type through `subagent-patterns.md` § Agent Name Mapping first.
+  - Step 3: `executor` / `designer` for frontend (one per dispatched phase)
   - Step 4: `test-engineer` (and `debugger` if failures)
   - Step 5: `code-reviewer` sized by the diff (§ Step 5) — small: one reviewer returning Section A, Section B and a Cleanup section; large: two in ONE message — agent 1 returns the dual-section gating report (Section A plan-compliance, non-overridable once CONFIRMED + Section B bugs by severity); agent 2 runs Reuse (first) + Simplification + Efficiency + Altitude and collapses findings that are one change. Cleanup lenses never gate. A `security-reviewer` (Dispatch 4) runs when the Security trigger matched, and a third, bug-only `code-reviewer` (Dispatch 5) when the diff is over 400 lines; both gate on Finding-check-CONFIRMED Critical/High. Re-verify after any fix batch. A `verifier` (opus) runs the Runtime check when a Live check path changed and the Finding check when there are blocking findings.
   - Step 6: `executor` (sync-back), `writer` (docs); the orchestrator commits and pushes

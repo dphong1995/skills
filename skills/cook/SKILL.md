@@ -4,7 +4,7 @@ description: "Implements a feature, a plan or a bug fix end to end: design Q&A, 
 argument-hint: "[task|plan-path]"
 metadata:
   author: claudekit
-  version: "5.10.0"
+  version: "5.11.0"
 ---
 
 <SUBAGENT-STOP>
@@ -14,7 +14,7 @@ finish the task you were given and report back.
 
 # Cook - Smart Feature Implementation
 
-End-to-end implementation. Every implementation phase is executed by a dedicated sub-agent (no in-line implementation by the orchestrator).
+End-to-end implementation. Implementation phases run in dedicated sub-agents; a small phase may be implemented by the orchestrator itself (Step 3 gate below).
 
 ## Usage
 
@@ -57,7 +57,7 @@ file itself. Cook-specific mapping and carve-outs: `references/workflow-steps.md
 </HARD-GATE>
 
 <HARD-GATE>
-The orchestrator NEVER edits source files itself during Step 3. Every phase MUST be dispatched to a sub-agent via the `Agent` tool (named `Task` in some harnesses). If you find yourself about to call Edit/Write for production code, STOP and dispatch a sub-agent instead. Committing a phase's files (`git add`/`git commit`) and the Step 6 squash (`scripts/squash.mjs`) are bookkeeping, not editing; the orchestrator never runs a git command that changes file content. One exception, in Step 6 only: the fetch + merge (and `git merge --abort` on a conflict) the user's push rules require before a push (`references/workflow-steps.md` § Step 6).
+During Step 3, dispatch each phase to a sub-agent via the `Agent` tool (named `Task` in some harnesses): it keeps the orchestrator's context for the design and the review. Exception: a phase that touches at most 2 production files and about 50 production lines, with no independent phase to run beside it, may be implemented by the orchestrator, because a sub-agent would spend more on re-reading context than on the edit. This exception also applies where the reference files say every phase is dispatched; the phase still gets its tests, its commit and the Step 5 review. If the phase outgrows that size, dispatch the rest. Committing a phase's files (`git add`/`git commit`) and the Step 6 squash (`scripts/squash.mjs`) are bookkeeping, not editing; the orchestrator never runs a git command that changes file content. One exception, in Step 6 only: the fetch + merge (and `git merge --abort` on a conflict) the user's push rules require before a push (`references/workflow-steps.md` § Step 6).
 </HARD-GATE>
 
 ## Anti-Rationalization
@@ -96,7 +96,7 @@ flowchart TD
     end
     C5 --> D[Step 2: Plan — orchestrator writes plan files itself<br/>from the approved design block, NOT a spec, NO sub-agent]
     D --> F
-    F --> H[Step 3: Dispatch sub-agent per phase — delegation starts HERE]
+    F --> H[Step 3: Sub-agent per phase, small phases by the orchestrator — delegation starts HERE]
     H --> K[Step 4: Test sub-agent]
     K --> Rev[Step 5: Review sized by the diff — compliance + bugs gating,<br/>reuse+simplification+efficiency+altitude non-gating,<br/>Runtime check when a Live check path changed, security pass when the diff hits the pattern list, bug-only reviewer past 400 lines + Finding check before fix batches]
     Rev --> L[Step 6: Finalize sub-agents]
@@ -145,7 +145,7 @@ The review (Step 5) is **sized by the diff** (workflow-steps.md § Step 5: one r
 |-------|----------|-------------|
 | Step 1 Design (1A–1E) | **orchestrator-run** (builder check agent in 1E) | Skip only if plan path provided. `explore` (Sonnet, required for 1A's reading, not in the collapsed Step 1 of § Escalation: its minimal scout stays inline); `document-specialist` optional in 1B; the builder check agent per `../brainstorm-pro/references/builder-check.md` in 1E |
 | Step 2 Plan | **none — orchestrator-run** | Orchestrator writes `plan.md` + `phase-XX-*.md` itself with Write, in **`ck-plan`'s format** (load `../ck-plan/references/plan-writing.md` + `plan-organization.md` + `output-standards.md` first). Skip only if plan path provided. Do not dispatch `planner` here |
-| Implementation (per phase) | `executor` (or `designer` for frontend) | **MUST** spawn one per phase. Dispatch with `model: "sonnet"`. Prompt carries the Report contract, then the `references/subagent-patterns.md` § Every prompt lines |
+| Implementation (per phase) | `executor` (or `designer` for frontend) | One per phase, except a small phase the orchestrator implements itself (Step 3 gate). Dispatch with `model: "sonnet"`. Prompt carries the Report contract, then the `references/subagent-patterns.md` § Every prompt lines |
 | Testing | `test-engineer`, `debugger` | Every run. Dispatch with `model: "sonnet"` |
 | Review (compliance + bugs + cleanup) | `code-reviewer` (1, 2 or 3, sized by the diff) | Every run. Small diff: one reviewer, gating report + non-gating Cleanup (sized by the diff, workflow-steps.md § Step 5). Large: both in ONE message — agent 1 = dual-section gating report; agent 2 = Reuse+Simplification+Efficiency+Altitude (non-gating). N > 400: a third, bug-only reviewer (Dispatch 5, gating). Dispatch with `model: "opus"` |
 | Security pass | `security-reviewer` | Only when the Security trigger matched (pattern list hit or a dependency manifest changed); one per matching repo, any diff size; same message as the reviewers. Dispatch with `model: "opus"` |
@@ -159,7 +159,7 @@ table: `references/subagent-patterns.md`.
 
 ## Phase Dispatch Rules
 
-- **One sub-agent per phase.** Each `phase-XX-*.md` file maps to exactly one `Agent` invocation.
+- **One sub-agent per phase.** Each dispatched `phase-XX-*.md` file maps to exactly one `Agent` invocation.
 - **Independent phases run in parallel.** When phases share no file ownership, dispatch them in a single message with multiple `Agent` tool calls.
 - **Dependent phases run sequentially.** Wait for the prerequisite phase to return before dispatching the next.
 - **File ownership boundaries.** The orchestrator computes file ownership from the plan and passes it explicitly to each sub-agent so concurrent agents do not collide.
