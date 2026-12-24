@@ -24,6 +24,31 @@ fn elapsed_matches_swift_literals() {
 }
 
 #[test]
+fn from_a_hundred_hours_the_label_drops_the_minutes() {
+    assert_eq!(label(99 * 3600 + 59 * 60 + 59), "99h59");
+    assert_eq!(label(100 * 3600), "100h");
+    assert_eq!(label(100 * 3600 + 5 * 60), "100h");
+    assert_eq!(label(1000 * 3600), "1000h");
+}
+
+#[test]
+fn from_a_hundred_hours_the_next_change_is_the_next_hour() {
+    let since = t(1_000_000);
+    for (age, wait) in [
+        (99 * 3600 + 59 * 60, 60),
+        (100 * 3600, 3600),
+        (100 * 3600 + 90, 3510),
+        (1000 * 3600 - 1, 1),
+    ] {
+        assert_eq!(
+            next_label_change(since, t(1_000_000 + age)),
+            Duration::from_secs(wait),
+            "{age}"
+        );
+    }
+}
+
+#[test]
 fn next_change_is_one_second_under_a_minute() {
     let since = t(1_000_000);
     for age in [0, 1, 30, 59] {
@@ -64,7 +89,15 @@ fn next_change_is_the_next_minute_boundary_after() {
 fn the_label_really_changes_at_the_reported_time() {
     let since = t(1_000_000);
     // From a minute on the bound is exact; under a minute it is the 1 s tick, an upper bound.
-    for age_ms in [60_000u64, 61_250, 3_599_500, 7_200_001] {
+    for age_ms in [
+        60_000u64,
+        61_250,
+        3_599_500,
+        7_200_001,
+        359_999_500,
+        360_000_000,
+        363_000_001,
+    ] {
         let now = since + Duration::from_millis(age_ms);
         let wait = next_label_change(since, now);
         assert_eq!(

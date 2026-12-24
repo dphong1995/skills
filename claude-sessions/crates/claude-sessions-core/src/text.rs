@@ -33,7 +33,10 @@ pub fn status_text(s: &Session) -> String {
     }
 }
 
-/// `45s`, `12m`, `1h05`; empty without a start.
+/// From here on the label counts whole hours, so that it stays as narrow as the card has room for.
+const HOURS_ONLY_SECS: u64 = 100 * 3600;
+
+/// `45s`, `12m`, `1h05`, from 100 hours `100h`; empty without a start.
 pub fn elapsed(since: Option<SystemTime>, now: SystemTime) -> String {
     let Some(since) = since else {
         return String::new();
@@ -43,19 +46,26 @@ pub fn elapsed(since: Option<SystemTime>, now: SystemTime) -> String {
         format!("{s}s")
     } else if s < 3600 {
         format!("{}m", s / 60)
-    } else {
+    } else if s < HOURS_ONLY_SECS as i64 {
         format!("{}h{:02}", s / 3600, (s % 3600) / 60)
+    } else {
+        format!("{}h", s / 3600)
     }
 }
 
 /// How long until `elapsed(Some(since), now)` shows a different string: 1 s under a minute, then the time to the next
-/// minute boundary (`12m` and `1h05` change on whole minutes).
+/// minute boundary (`12m` and `1h05` change on whole minutes), and from 100 hours to the next hour boundary.
 pub fn next_label_change(since: SystemTime, now: SystemTime) -> Duration {
     let secs = secs_since(now, since).max(0.0);
     if secs < 60.0 {
         return Duration::from_secs(1);
     }
-    let boundary = ((secs / 60.0).floor() + 1.0) * 60.0;
+    let step = if secs < HOURS_ONLY_SECS as f64 {
+        60.0
+    } else {
+        3600.0
+    };
+    let boundary = ((secs / step).floor() + 1.0) * step;
     Duration::from_secs_f64(boundary - secs)
 }
 

@@ -1,25 +1,22 @@
-//! One session row of an inset grouped list: status glyph, title, the state word and folder line, reply / task / activity
-//! lines and the right column (time, and `Trả lời` / `Dừng` while the row is hovered or selected; a session outside cmux has
-//! the end control `✕` there instead). Rows of one section are
-//! drawn as one rounded group, each row knowing its place in it. Blocks (approval, question, PR rows, chips) are drawn by their
-//! own modules at the rect `card_layout` placed them.
+//! One session row of an inset grouped list: status glyph, title (with the process tail at its right), the state word and
+//! folder line, reply / task / activity lines and the right column (time, and `Trả lời` / `Dừng` while the row is hovered
+//! or selected; a session outside cmux has the end control `✕` there instead). Rows of one section are drawn as one rounded
+//! group, each row knowing its place in it. Blocks (approval, question, PR rows, chips) are drawn by their own modules at
+//! the rect `card_layout` placed them.
 
 use super::{Canvas, Ctx, RowPos, approval, chips, pr_row, proc_row, question};
 use crate::hits::{Target, is_armed};
 use crate::theme;
 use claude_sessions_core::layout::{
     BLOCK_GAP, Block, CARD_INSET, CARD_PAD_RIGHT, CARD_PAD_Y, CARD_W, CLOSED_CHILD_H, CardLayout,
-    FIELD_H, PANEL_PAD, REPLY_GAP, SPARKLE_W, SUB_H, TEXT_W, TITLE_LINE_H, right_column_w,
-    state_label,
+    FIELD_H, PANEL_PAD, REPLY_GAP, SPARKLE_W, SUB_H, SUFFIX_GAP, TEXT_W, TITLE_LINE_H,
+    right_column_w, state_label,
 };
-use claude_sessions_core::procs::{GroupKind, HEAVY_BYTES, SessionProcs, format_bytes};
+use claude_sessions_core::procs::GroupKind;
 use claude_sessions_core::scene::{Align, Node, Rect, ThemeColor, Weight};
 use claude_sessions_core::store::{SendKey, SendKind, Session};
 use claude_sessions_core::text;
 
-/// Space before each part of the process tail, and the chevron at its end.
-const SUFFIX_GAP: f64 = 4.0;
-const SUFFIX_CHEVRON_W: f64 = 8.0;
 /// Under the folder line while the session is connected to Chrome.
 const CHROME_LINE: &str = "✓ Phiên này đang dùng Chrome";
 
@@ -27,8 +24,8 @@ pub fn key(id: &str) -> String {
     format!("card-{id}")
 }
 
-/// `folder · branch (wt:worktree)`, plus the running agent count.
-pub fn subtitle(s: &Session) -> String {
+/// `folder · branch (wt:worktree)`: where the session works.
+fn work_place(s: &Session) -> String {
     let mut t = s.folder();
     if let Some(b) = s.branch.as_deref().filter(|b| !b.is_empty()) {
         t.push_str(" · ");
@@ -37,47 +34,17 @@ pub fn subtitle(s: &Session) -> String {
     if let Some(w) = s.place.as_ref().and_then(|p| p.worktree.as_deref()) {
         t.push_str(&format!(" (wt:{w})"));
     }
+    t
+}
+
+/// `work_place`, plus the running agent count.
+pub fn subtitle(s: &Session) -> String {
+    let mut t = work_place(s);
     match s.agent_count() {
         0 => {}
         n => t.push_str(&format!(" · {n} agent")),
     }
     t
-}
-
-/// The quiet tail of the folder line of a live card with processes, as `(text, colour)` parts: `· :5173 :8080` (`:5173 +2`
-/// from three ports on, `· 2 lệnh nền` without ports), `· 2,6 GB` from `HEAVY_BYTES`, `· CPU cao`. Empty when the session
-/// has nothing worth a line.
-pub fn procs_suffix(p: &SessionProcs) -> Vec<(String, ThemeColor)> {
-    let heavy = p.rss() >= HEAVY_BYTES;
-    if !p.has_suffix() {
-        return Vec::new();
-    }
-    let mut parts = Vec::new();
-    let mut ports: Vec<u16> = p.commands.iter().flat_map(|g| g.ports.clone()).collect();
-    ports.sort_unstable();
-    ports.dedup();
-    let first = match (ports.len(), p.commands.len()) {
-        (0, 0) => None,
-        (0, n) => Some(format!("{n} lệnh nền")),
-        (1 | 2, _) => Some(
-            ports
-                .iter()
-                .map(|port| format!(":{port}"))
-                .collect::<Vec<_>>()
-                .join(" "),
-        ),
-        (n, _) => Some(format!(":{} +{}", ports[0], n - 1)),
-    };
-    if let Some(t) = first {
-        parts.push((format!("· {t}"), ThemeColor::TextSecondary));
-    }
-    if heavy {
-        parts.push((format!("· {}", format_bytes(p.rss())), ThemeColor::Orange));
-    }
-    if p.cpu_high() {
-        parts.push(("· CPU cao".to_string(), ThemeColor::Red));
-    }
-    parts
 }
 
 pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos) -> Node {
@@ -153,20 +120,20 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
         Align::Left,
     );
 
-    // The folder line: the state word in its colour, then `· folder · branch`.
-    let sub = Rect::new(
-        CARD_INSET,
-        CARD_PAD_Y + layout.title_h,
-        TEXT_W - right_column_w(snap, &s.id),
-        SUB_H,
-    );
+    process_tail(ctx, &mut c, s, layout);
+
+    // The folder line: the state word in its colour, then `· folder · branch`. It takes the whole text column: the quick
+    // button and its capsule end where the title line does.
+    let sub = Rect::new(CARD_INSET, CARD_PAD_Y + layout.title_h, TEXT_W, SUB_H);
     let label = state_label(s);
+    let mut word = sub;
     let (rest_x, rest) = if label.is_empty() {
         (sub.x, subtitle(s))
     } else {
         let w = ctx.text_w(&label, &theme::SUB_EM_FONT).ceil();
+        word.w = w.min(sub.w);
         c.text(
-            Rect::new(sub.x, sub.y, w.min(sub.w), SUB_H),
+            word,
             &label,
             theme::SUB_EM_FONT,
             theme::status_color(s),
@@ -175,20 +142,8 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
         );
         (sub.x + w + 4.0, format!("· {}", subtitle(s)))
     };
-    let avail = (sub.x + sub.w - rest_x).max(0.0);
-    // The process tail keeps its room; the folder part gives way first.
-    let procs = view.snap.procs.get(&s.id);
-    let suffix = procs.map(procs_suffix).unwrap_or_default();
-    let widths: Vec<f64> = suffix
-        .iter()
-        .map(|(t, _)| ctx.text_w(t, &theme::SUB_FONT).ceil())
-        .collect();
-    let suffix_w = if suffix.is_empty() {
-        0.0
-    } else {
-        widths.iter().map(|w| w + SUFFIX_GAP).sum::<f64>() + SUFFIX_CHEVRON_W
-    };
-    let rest_w = (avail - suffix_w).max(0.0);
+    let rest_w = (sub.x + sub.w - rest_x).max(0.0);
+    // AppKit reads a zero width as no limit.
     if rest_w > 0.0 {
         c.text(
             Rect::new(rest_x, sub.y, rest_w, SUB_H),
@@ -199,39 +154,11 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
             Align::Left,
         );
     }
-    let start = rest_x + ctx.text_w(&rest, &theme::SUB_FONT).ceil().min(rest_w) + SUFFIX_GAP;
-    if !suffix.is_empty() {
-        let mut x = start;
-        for ((text, color), w) in suffix.iter().zip(&widths) {
-            c.text(
-                Rect::new(x, sub.y, *w, SUB_H),
-                text,
-                theme::SUB_FONT,
-                theme::solid(*color),
-                1,
-                Align::Left,
-            );
-            x += w + SUFFIX_GAP;
-        }
-        let open = view.panel.open_procs.contains(&s.id);
-        c.symbol(
-            if open {
-                "chevron.down"
-            } else {
-                "chevron.right"
-            },
-            Rect::new(x - 1.0, sub.y + 3.0, 8.0, 9.0),
-            theme::solid(ThemeColor::TextSecondary),
-            Weight::Bold,
-        );
-        c.hit(
-            Rect::new(start - 2.0, sub.y - 2.0, x - start + 12.0, SUB_H + 4.0),
-            Target::ToggleProcs(s.id.clone()),
-        );
-    }
+    let full = ctx.text_w(&rest, &theme::SUB_FONT);
+    // Where the folder tooltip ends: the agent count's own tooltip wins where it is visible.
+    let mut place_end = rest_x + rest_w;
     if s.agent_count() > 0 {
         // The ` · N agent` tail lists the running agents.
-        let full = ctx.text_w(&rest, &theme::SUB_FONT);
         let tail = ctx.text_w(&format!(" · {} agent", s.agent_count()), &theme::SUB_FONT);
         let end = (rest_x + full).min(rest_x + rest_w);
         let from = (rest_x + full - tail).min(rest_x + rest_w);
@@ -239,6 +166,16 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
             Rect::new(from, sub.y, end - from, sub.h),
             &s.agents.join("\n"),
         );
+        place_end = from;
+    }
+    if full > rest_w {
+        // A state word that leaves no room for the folder carries its tooltip.
+        let place = if rest_w > 0.0 {
+            Rect::new(rest_x, sub.y, place_end - rest_x, sub.h)
+        } else {
+            word
+        };
+        c.tip(place, &work_place(s));
     }
 
     if snap.chrome_connected.contains(&s.id) {
@@ -361,6 +298,47 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
         Rect::new(PANEL_PAD, y, CARD_W, layout.height),
         c,
     )
+}
+
+/// The process tail at the right end of the first title line, before the right column: its parts, then the chevron that
+/// opens the process list.
+fn process_tail(ctx: &Ctx, c: &mut Canvas, s: &Session, layout: &CardLayout) {
+    let view = ctx.view;
+    if layout.tail.is_empty() {
+        return;
+    }
+    // On the baseline of the title's first line.
+    let y = CARD_PAD_Y
+        + ((layout.title_h - layout.title_text_h.min(layout.title_h)) / 2.0).floor()
+        + 1.0;
+    let start = CARD_INSET + TEXT_W - right_column_w(view.snap, &s.id) - layout.tail_w;
+    let mut x = start;
+    for (text, color, w) in &layout.tail {
+        c.text(
+            Rect::new(x, y, *w, SUB_H),
+            text,
+            theme::SUB_FONT,
+            theme::solid(*color),
+            1,
+            Align::Left,
+        );
+        x += w + SUFFIX_GAP;
+    }
+    let open = view.panel.open_procs.contains(&s.id);
+    c.symbol(
+        if open {
+            "chevron.down"
+        } else {
+            "chevron.right"
+        },
+        Rect::new(x - 1.0, y + 3.0, 8.0, 9.0),
+        theme::solid(ThemeColor::TextSecondary),
+        Weight::Bold,
+    );
+    c.hit(
+        Rect::new(start - 2.0, y - 2.0, layout.tail_w + 2.0, SUB_H + 4.0),
+        Target::ToggleProcs(s.id.clone()),
+    );
 }
 
 /// The reply field with the round send button inside it, whose face shows the send state.

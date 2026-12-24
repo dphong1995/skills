@@ -1456,7 +1456,7 @@ fn kill_key(session: &str, key: &str) -> SendKey {
 #[test]
 fn live_suffix_text() {
     let suffix = |p: &SessionProcs| {
-        card::procs_suffix(p)
+        layout::procs_suffix(p)
             .into_iter()
             .map(|(t, _)| t)
             .collect::<Vec<_>>()
@@ -1469,7 +1469,7 @@ fn live_suffix_text() {
         ],
         100,
     );
-    assert_eq!(suffix(&three), ["· :5173 +2"]);
+    assert_eq!(suffix(&three), [":5173 +2"]);
     let two = session_procs(
         "a",
         vec![
@@ -1478,7 +1478,7 @@ fn live_suffix_text() {
         ],
         100,
     );
-    assert_eq!(suffix(&two), ["· :5173 :8080"]);
+    assert_eq!(suffix(&two), [":5173 :8080"]);
     let bare = session_procs(
         "a",
         vec![
@@ -1487,16 +1487,16 @@ fn live_suffix_text() {
         ],
         100,
     );
-    assert_eq!(suffix(&bare), ["· 2 lệnh nền"]);
+    assert_eq!(suffix(&bare), ["2 lệnh nền"]);
     let heavy = session_procs("a", vec![command("a:1", "tsc", &[], 100)], 2600);
-    assert_eq!(suffix(&heavy), ["· 1 lệnh nền", "· 2,6 GB"]);
+    assert_eq!(suffix(&heavy), ["1 lệnh nền", "· 2,6 GB"]);
     let only_heavy = session_procs("a", vec![], 2600);
-    assert_eq!(suffix(&only_heavy), ["· 2,5 GB"]);
+    assert_eq!(suffix(&only_heavy), ["2,5 GB"]);
     assert!(suffix(&session_procs("a", vec![], 400)).is_empty());
     let mut hot = bare.clone();
     hot.commands[0].cpu_percent = Some(590.0);
     assert_eq!(
-        card::procs_suffix(&hot)
+        layout::procs_suffix(&hot)
             .last()
             .map(|(t, c)| (t.as_str(), *c)),
         Some(("· CPU cao", ThemeColor::Red))
@@ -1508,7 +1508,7 @@ fn live_suffix_text() {
     let mut panel = open();
     let shut = render(&snap, &panel);
     let node = card(&shut.scene, "a").clone();
-    assert!(texts(&node).contains(&"· 1 lệnh nền") && texts(&node).contains(&"· 2,6 GB"));
+    assert!(texts(&node).contains(&"1 lệnh nền") && texts(&node).contains(&"· 2,6 GB"));
     assert!(symbols(&node).contains(&"chevron.right"));
     assert!(targets(&shut, &node).contains(&Target::ToggleProcs("a".into())));
     let (_, color) = text_cmd(&node, "· 2,6 GB").unwrap();
@@ -5077,12 +5077,7 @@ fn a_long_folder_line_is_cut_and_nothing_overlaps() {
     let node = card(&scene, "a");
 
     let full = |t: &str| t.chars().count() as f64 * 7.0;
-    for part in [
-        label.as_str(),
-        "· :5173 :8080",
-        "· 2,6 GB",
-        CHROME_LINE_TEXT,
-    ] {
+    for part in [label.as_str(), ":5173 :8080", "· 2,6 GB", CHROME_LINE_TEXT] {
         let (rect, _) = text_cmd(node, part).unwrap_or_else(|| panic!("{part}"));
         assert!(rect.w >= full(part), "{part}: {rect:?}");
     }
@@ -5106,6 +5101,243 @@ fn a_long_folder_line_is_cut_and_nothing_overlaps() {
             assert!(apart, "{a:?} overlaps {b:?}");
         }
     }
+}
+
+/// Ports, heavy memory and a busy loop: the widest tail.
+fn tail_procs(id: &str) -> SessionProcs {
+    let mut p = session_procs(
+        id,
+        vec![
+            command("a:1", "vite", &[5173], 100),
+            command("a:2", "api", &[8080], 100),
+        ],
+        2430,
+    );
+    p.commands[0].cpu_percent = Some(590.0);
+    p
+}
+
+const TAIL: [&str; 3] = [":5173 :8080", "· 2,6 GB", "· CPU cao"];
+
+fn apart(a: &claude_sessions_core::scene::Rect, b: &claude_sessions_core::scene::Rect) -> bool {
+    a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+}
+
+/// No two texts, buttons, capsules or symbols of `node` overlap, but for a button's own glyph or label (inside it and
+/// centred on it); the tail with its chevron and the title are all there.
+fn assert_card_is_clear(node: &Node, title: &str, case: &str) {
+    let items: Vec<(String, claude_sessions_core::scene::Rect)> = node
+        .cmds
+        .iter()
+        .filter_map(|c| match c {
+            DrawCmd::Text { rect, text, .. } => Some((text.clone(), *rect)),
+            DrawCmd::Rich { rect, runs, .. } => Some((runs[0].text.clone(), *rect)),
+            DrawCmd::Symbol { name, rect, .. } => Some((name.clone(), *rect)),
+            DrawCmd::RoundedRect { rect, .. } if rect.h == theme::ROW_BUTTON => {
+                Some(("button".to_string(), *rect))
+            }
+            _ => None,
+        })
+        .collect();
+    let ours = items.iter().filter(|(name, rect)| {
+        name == title
+            || TAIL.contains(&name.as_str())
+            || (name == "chevron.right" && rect.y < layout::CARD_PAD_Y + layout::TITLE_LINE_H)
+    });
+    assert_eq!(ours.count(), TAIL.len() + 2, "{case}: {items:?}");
+    let own = |button: &(String, claude_sessions_core::scene::Rect),
+               inner: &(String, claude_sessions_core::scene::Rect)| {
+        let (b, i) = (&button.1, &inner.1);
+        button.0 == "button"
+            && inner.0 != "button"
+            && i.x >= b.x
+            && i.y >= b.y
+            && i.x + i.w <= b.x + b.w
+            && i.y + i.h <= b.y + b.h
+            && (i.x + i.w / 2.0 - b.x - b.w / 2.0).abs() <= 1.0
+            && (i.y + i.h / 2.0 - b.y - b.h / 2.0).abs() <= 1.0
+    };
+    for (i, a) in items.iter().enumerate() {
+        for b in &items[i + 1..] {
+            assert!(
+                apart(&a.1, &b.1) || own(a, b) || own(b, a),
+                "{case}: {a:?} overlaps {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_tail_sits_on_the_title_line_and_nothing_overlaps() {
+    let long_title = "Thêm bộ lọc theo site cho dashboard ".repeat(4);
+    for title in ["Ngắn", long_title.as_str()] {
+        let mut done = finished("a");
+        done.ai_title = Some(title.into());
+        let mut running = busy("a");
+        running.ai_title = Some(title.into());
+        let mut long_names = placed(Some(&"b".repeat(80)));
+        long_names.ai_title = Some(title.into());
+
+        let with_procs = |s: Session| {
+            let mut snap = snapshot(vec![s]);
+            snap.procs.insert("a".into(), tail_procs("a"));
+            snap
+        };
+        let mut armed = hovered("a");
+        armed.stop_armed.insert(
+            "a".into(),
+            SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_001),
+        );
+        let mut outside = with_procs(done.clone());
+        outside.outside_cmux.insert("a".into(), (10, 1));
+        // The widest times: the quick button sits furthest from the right end.
+        let aged = |s: &Session, secs: u64| {
+            let mut s = s.clone();
+            s.since = Some(now() - Duration::from_secs(secs));
+            with_procs(s)
+        };
+        let (reply, stop) = (Some("arrowshape.turn.up.left"), Some("stop.fill"));
+
+        for (case, snap, panel, control) in [
+            ("long names", with_procs(long_names), hovered("a"), None),
+            ("idle", with_procs(done.clone()), open(), None),
+            (
+                "Trả lời",
+                with_procs(done.clone()),
+                hovered("a"),
+                Some("arrowshape.turn.up.left"),
+            ),
+            (
+                "Dừng",
+                with_procs(running.clone()),
+                hovered("a"),
+                Some("stop.fill"),
+            ),
+            ("Dừng?", with_procs(running.clone()), armed, Some("Dừng?")),
+            ("✕", outside, hovered("a"), Some("xmark")),
+            ("99h59", aged(&done, 100 * 3600 - 1), hovered("a"), reply),
+            ("100h", aged(&done, 100 * 3600 + 300), hovered("a"), reply),
+            (
+                "1000h",
+                aged(&running, 1000 * 3600 + 300),
+                hovered("a"),
+                stop,
+            ),
+        ] {
+            let case = format!("{case}, {title}");
+            let built = render(&snap, &panel);
+            let node = card(&built.scene, "a");
+            if let Some(c) = control {
+                assert!(
+                    texts(node).contains(&c) || symbols(node).contains(&c),
+                    "{case}: no {c}"
+                );
+            }
+            assert_card_is_clear(node, snap.sessions[0].title(), &case);
+            let title_y = text_rect(node, snap.sessions[0].title()).y;
+            for part in TAIL {
+                let (rect, _) = text_cmd(node, part).unwrap_or_else(|| panic!("{case}: {part}"));
+                assert!(
+                    rect.w >= part.chars().count() as f64 * 7.0,
+                    "{case}: {part}"
+                );
+                assert!(
+                    rect.y - title_y <= 2.0,
+                    "{case}: {rect:?} is not on the first line"
+                );
+                assert!(
+                    rect.x + rect.w
+                        <= layout::CARD_INSET + layout::TEXT_W - layout::right_column_w(&snap, "a"),
+                    "{case}: {rect:?} is in the right column"
+                );
+            }
+            assert!(targets(&built, node).contains(&Target::ToggleProcs("a".into())));
+        }
+    }
+}
+
+#[test]
+fn a_tail_that_wraps_the_title_grows_the_card() {
+    let mut snap = snapshot(vec![finished("a")]);
+    let free = layout::card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure).title_w;
+    let title = "a".repeat((free / 7.0).floor() as usize);
+    snap.sessions[0].ai_title = Some(title.clone());
+    let plain = layout::card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure);
+    snap.procs.insert("a".into(), tail_procs("a"));
+    let tailed = layout::card_layout(&snap.sessions[0], &snap, &open(), &FakeMeasure);
+    assert_eq!((plain.title_text_h, tailed.title_text_h), (16.0, 32.0));
+    assert_eq!(tailed.height - plain.height, tailed.title_h - plain.title_h);
+    let built = render(&snap, &open());
+    let node = card(&built.scene, "a");
+    let rect = text_rect(node, &title);
+    assert_eq!((rect.w, rect.h), (tailed.title_w, tailed.title_text_h));
+    assert_eq!(node.frame.h, tailed.height);
+}
+
+#[test]
+fn a_cut_folder_line_shows_the_whole_place_on_hover() {
+    let tips = |s: Session| {
+        let snap = snapshot(vec![s]);
+        let built = render(&snap, &open());
+        card(&built.scene, "a").tips.clone()
+    };
+    let short = placed(Some("main"));
+    assert!(tips(short).iter().all(|t| !t.text.contains("talo6")));
+
+    // Every branch length: the place tooltip appears exactly when the text is cut, and never shares a point with
+    // the agent count's.
+    let (mut fitted, mut cut, mut both) = (0, 0, 0);
+    for len in 1..100 {
+        let mut s = placed(Some(&"b".repeat(len)));
+        s.agents = vec!["explore: tìm".into()];
+        let line = card::subtitle(&s);
+        let place = line.strip_suffix(" · 1 agent").unwrap().to_string();
+        let snap = snapshot(vec![s]);
+        let built = render(&snap, &open());
+        let node = card(&built.scene, "a");
+        let drawn = texts(node)
+            .into_iter()
+            .find(|t| t.ends_with(&line))
+            .unwrap()
+            .to_string();
+        let (rect, _) = text_cmd(node, &drawn).unwrap();
+        let is_cut = drawn.chars().count() as f64 * 7.0 > rect.w;
+        let found = node.tips.iter().find(|t| t.text == place);
+        assert_eq!(found.is_some(), is_cut, "{len}: {:?}", node.tips);
+        if is_cut {
+            cut += 1;
+        } else {
+            fitted += 1;
+        }
+        if let [a, b] = node.tips.as_slice() {
+            assert!(apart(&a.rect, &b.rect), "{len}: {a:?} {b:?}");
+            both += 1;
+        }
+    }
+    assert!(fitted > 0 && cut > 0 && both > 0, "{fitted} {cut} {both}");
+}
+
+#[test]
+fn a_state_word_that_fills_the_line_shows_the_whole_place_on_hover() {
+    let mut s = placed(Some("main"));
+    s.status = "waiting".into();
+    s.waiting_for = Some("permission prompt".into());
+    s.pending = Some(PendingState::One(Pending {
+        tool_id: "t1".into(),
+        tool: "m".repeat(100),
+        text: "{}".into(),
+    }));
+    let label = layout::state_label(&s);
+    let line = card::subtitle(&s);
+    let snap = snapshot(vec![s]);
+    let built = render(&snap, &open());
+    let node = card(&built.scene, "a");
+    let (word, _) = text_cmd(node, &label).unwrap();
+    assert_eq!(word.w, layout::TEXT_W, "{label}");
+    let tip = node.tips.iter().find(|t| t.text == line);
+    assert_eq!(tip.map(|t| t.rect), Some(*word), "{:?}", node.tips);
+    // AppKit reads a zero width as no limit.
+    assert!(!texts(node).iter().any(|t| t.ends_with(&line)));
 }
 
 fn placed(branch: Option<&str>) -> Session {

@@ -9,8 +9,9 @@ use super::{
 use crate::feed::{self, BlockState, FeedQuestion};
 use crate::geometry::Size;
 use crate::panel_state::{EditKind, PanelState};
+use crate::procs::{HEAVY_BYTES, SessionProcs, format_bytes};
 use crate::pull_requests::PRStatus;
-use crate::scene::{FontSpec, Weight};
+use crate::scene::{FontSpec, ThemeColor, Weight};
 use crate::store::{CommandFit, Section, Session, Snapshot, command_fit};
 use crate::text;
 use crate::transcript::PendingState;
@@ -440,8 +441,13 @@ pub struct CardLayout {
     pub title_h: f64,
     /// The height the title measures at `title_w`, before the one-line minimum.
     pub title_text_h: f64,
-    /// Where the title may wrap: the text column less the right column and the new-mark sparkle.
+    /// Where the title may wrap: the text column less the right column, the process tail with its gap and the new-mark
+    /// sparkle.
     pub title_w: f64,
+    /// The width of the process tail at the right end of the first title line; 0 without one.
+    pub tail_w: f64,
+    /// The parts of that tail as `(text, colour, width)`; `SUFFIX_GAP` follows each.
+    pub tail: Vec<(String, ThemeColor, f64)>,
     /// What `Block::Approval` shows, when the card has one.
     pub approval: Option<ApprovalLook>,
     pub blocks: Vec<Placed>,
@@ -453,7 +459,73 @@ impl CardLayout {
     }
 }
 
-/// The width the right column of session `id`'s card takes from its title and folder lines.
+/// Space between the title and the process tail.
+const TAIL_GAP: f64 = 8.0;
+/// Space after each part of the process tail, and the chevron at its end.
+pub const SUFFIX_GAP: f64 = 4.0;
+const SUFFIX_CHEVRON_W: f64 = 8.0;
+
+/// The quiet process tail of a live card's title line, as `(text, colour)` parts: `:5173 :8080` (`:5173 +2` from three
+/// ports on, `2 lệnh nền` without ports), `· 2,6 GB` from `HEAVY_BYTES`, `· CPU cao`; only the parts after the first
+/// start with `· `. Empty when the session has nothing worth showing.
+pub fn procs_suffix(p: &SessionProcs) -> Vec<(String, ThemeColor)> {
+    if !p.has_suffix() {
+        return Vec::new();
+    }
+    let mut parts = Vec::new();
+    let mut ports: Vec<u16> = p.commands.iter().flat_map(|g| g.ports.clone()).collect();
+    ports.sort_unstable();
+    ports.dedup();
+    let first = match (ports.len(), p.commands.len()) {
+        (0, 0) => None,
+        (0, n) => Some(format!("{n} lệnh nền")),
+        (1 | 2, _) => Some(
+            ports
+                .iter()
+                .map(|port| format!(":{port}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+        (n, _) => Some(format!(":{} +{}", ports[0], n - 1)),
+    };
+    if let Some(t) = first {
+        parts.push((t, ThemeColor::TextSecondary));
+    }
+    if p.rss() >= HEAVY_BYTES {
+        parts.push((format_bytes(p.rss()), ThemeColor::Orange));
+    }
+    if p.cpu_high() {
+        parts.push(("CPU cao".to_string(), ThemeColor::Red));
+    }
+    for (text, _) in parts.iter_mut().skip(1) {
+        text.insert_str(0, "· ");
+    }
+    parts
+}
+
+/// The parts of the process tail with their widths, and the width of the whole tail, chevron included; 0 without one.
+fn measured_tail(
+    p: Option<&SessionProcs>,
+    m: &dyn TextMeasure,
+) -> (Vec<(String, ThemeColor, f64)>, f64) {
+    let parts: Vec<_> = p
+        .map(procs_suffix)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(t, color)| {
+            let w = m.measure(&t, &SUB_FONT, f64::MAX / 4.0, 1).w.ceil();
+            (t, color, w)
+        })
+        .collect();
+    let width = if parts.is_empty() {
+        0.0
+    } else {
+        parts.iter().map(|(_, _, w)| w + SUFFIX_GAP).sum::<f64>() + SUFFIX_CHEVRON_W
+    };
+    (parts, width)
+}
+
+/// The width the right column of session `id`'s card takes from its title line.
 pub fn right_column_w(snap: &Snapshot, id: &str) -> f64 {
     if snap.outside_cmux.contains_key(id) {
         END_COLUMN
@@ -480,7 +552,10 @@ fn card_layout_with(
     pitch: f64,
 ) -> CardLayout {
     let new = snap.unseen.get(&s.id).is_some_and(|n| n.claude);
-    let title_w = TEXT_W - right_column_w(snap, &s.id) - if new { SPARKLE_W } else { 0.0 };
+    let (tail, tail_w) = measured_tail(snap.procs.get(&s.id), m);
+    let tail_room = if tail_w > 0.0 { tail_w + TAIL_GAP } else { 0.0 };
+    let title_w =
+        TEXT_W - right_column_w(snap, &s.id) - tail_room - if new { SPARKLE_W } else { 0.0 };
     let title_text_h = m.measure(s.title(), &TITLE_FONT, title_w.max(40.0), 2).h;
     let title_h = title_text_h.max(TITLE_LINE_H);
 
@@ -562,6 +637,8 @@ fn card_layout_with(
         title_h,
         title_text_h,
         title_w,
+        tail_w,
+        tail,
         approval,
         blocks,
     }
