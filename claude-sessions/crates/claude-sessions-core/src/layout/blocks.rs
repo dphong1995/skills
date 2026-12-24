@@ -234,9 +234,10 @@ pub fn section_title_height() -> f64 {
     SECTION_TITLE_H
 }
 
-/// The head of a card: title (at most 2 lines), then the folder line. `title_h` is the title height, one line at least.
-pub fn head_height(title_h: f64) -> f64 {
-    CARD_PAD_Y + title_h + SUB_H
+/// The head of a card: title (at most 2 lines), the folder line, then the Chrome line when `chrome`. `title_h` is the
+/// title height, one line at least.
+pub fn head_height(title_h: f64, chrome: bool) -> f64 {
+    CARD_PAD_Y + title_h + SUB_H + if chrome { SUB_H } else { 0.0 }
 }
 
 pub fn command_box_height(lines: usize) -> f64 {
@@ -490,7 +491,10 @@ fn card_layout_with(
         blocks.push(Placed { block, y, h });
         y += h;
     };
-    place(Block::Head, head_height(title_h));
+    place(
+        Block::Head,
+        head_height(title_h, snap.chrome_connected.contains(&s.id)),
+    );
     let editing = panel.editing.as_ref().filter(|e| e.id == s.id);
     if let Some(q) = &s.question {
         place(

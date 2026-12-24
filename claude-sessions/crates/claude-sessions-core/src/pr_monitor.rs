@@ -68,6 +68,8 @@ struct SessionState {
     link_refs: Vec<PRRef>,
     branch_refs: Vec<PRRef>,
     branch: Option<String>,
+    /// The checkout the branch belongs to.
+    cwd: String,
     hidden_refs: HashSet<PRRef>,
 }
 
@@ -364,16 +366,13 @@ impl Inner {
         // Refs some session already polled keep their events when another session shows them again.
         let polled: HashSet<PRRef> = t.sessions.values().flat_map(|s| s.refs()).collect();
         for target in targets {
-            let existing = t.sessions.contains_key(&target.session_id);
             let s = t.sessions.entry(target.session_id.clone()).or_default();
-            if if existing {
-                s.branch != target.branch
-            } else {
-                target.branch.is_some()
-            } {
+            // A branch unknown for now (a transcript not scanned yet, a detached HEAD) keeps the last known one.
+            if target.branch.is_some() && (s.branch != target.branch || s.cwd != target.cwd) {
                 need_cycle = true;
+                s.branch = target.branch.clone();
+                s.cwd = target.cwd.clone();
             }
-            s.branch = target.branch.clone();
             if s.hidden_refs != target.hidden_refs {
                 need_cycle = true;
                 reshown.extend(

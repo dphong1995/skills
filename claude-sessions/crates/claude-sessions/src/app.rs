@@ -603,6 +603,7 @@ impl AppState {
             self.chrome = None;
             self.chrome_front = Default::default();
             self.chromes = Default::default();
+            chrome_worker::settle(&mut self.chrome, &mut self.store, &[], &[]);
             return;
         }
         if self.chrome.is_none() {
@@ -611,18 +612,14 @@ impl AppState {
         let front = workspace::frontmost_pid();
         let chromes = self.chromes.at(front, workspace::chrome_pids);
         self.chrome_front.see(front, chromes, Instant::now());
+        let mcps = self.procscan.as_ref().map_or(&[][..], |s| &s.mcps);
+        let reachable = chrome_worker::settle(&mut self.chrome, &mut self.store, mcps, chromes);
         let Some(worker) = &mut self.chrome else {
             return;
         };
-        if !worker.drain(&mut self.store) {
-            self.chrome = None;
-            return;
-        }
-        let mcps = self.procscan.as_ref().map_or(&[][..], |s| &s.mcps);
         // Every other tick: a new connection is still seen within about 2 s, and the thread wakes half as often. The
         // front app is noted on every tick, so a dialog's jump is at most one tick old when the job goes.
-        if self.ticks.is_multiple_of(2) && worker.idle() && !mcps.is_empty() && !chromes.is_empty()
-        {
+        if self.ticks.is_multiple_of(2) && worker.idle() && reachable {
             worker.send(chrome_worker::Job {
                 mcps: mcps.to_vec(),
                 live: self.store.live_pids(),

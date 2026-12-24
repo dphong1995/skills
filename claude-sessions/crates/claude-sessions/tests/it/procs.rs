@@ -165,6 +165,7 @@ fn closed_row(id: &str, members: &[(i32, u64)]) -> ClosedRow {
         title: id.into(),
         cwd: "/work".into(),
         branch: None,
+        repo: None,
         closed_at: SystemTime::UNIX_EPOCH,
     };
     ClosedRow {

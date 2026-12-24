@@ -146,7 +146,6 @@ impl Store {
             let (reply, pending) = self.read_tail(&s, url.as_deref(), size);
             s.first_prompt = self.read_head(&s.id, url.as_deref(), size);
             s.ai_title = self.cache.get(&s.id).and_then(|c| c.ai_title.clone());
-            s.branch = self.branch_of(&s.cwd);
             s.last_reply = reply;
             s.todo = self.read_todo(&s.id);
             if s.is_permission_prompt() {
@@ -268,6 +267,10 @@ impl Store {
             .collect();
         self.scanner.update(targets, now);
         let scans = self.scanner.take_snapshot();
+        for s in &mut list {
+            let dirs = scans.get(&s.id).map_or(&[][..], |r| &r.dirs);
+            self.set_place(s, dirs);
+        }
         let mut learned = self.jira_projects.clone();
         for r in scans.values() {
             for (prefix, host) in &r.jira_hosts {
@@ -338,15 +341,17 @@ impl Store {
         if let Some(pm) = &self.pr_monitor {
             let targets: Vec<PRTarget> = list
                 .iter()
-                .map(|s| PRTarget {
-                    session_id: s.id.clone(),
-                    link_refs: scans
-                        .get(&s.id)
-                        .map(|r| r.pr_refs.clone())
-                        .unwrap_or_default(),
-                    cwd: s.cwd.clone(),
-                    branch: s.branch.clone(),
-                    hidden_refs: self.hidden_prs.get(&s.id).cloned().unwrap_or_default(),
+                .map(|s| {
+                    let scan = scans.get(&s.id);
+                    // Before its transcript is first scanned the branch shown may not be the one worked on.
+                    let unscanned = scan.is_none() && sizes.contains_key(&s.id);
+                    PRTarget {
+                        session_id: s.id.clone(),
+                        link_refs: scan.map(|r| r.pr_refs.clone()).unwrap_or_default(),
+                        cwd: s.place.as_ref().map_or(&s.cwd, |p| &p.root).clone(),
+                        branch: s.branch.clone().filter(|_| !unscanned),
+                        hidden_refs: self.hidden_prs.get(&s.id).cloned().unwrap_or_default(),
+                    }
                 })
                 .collect();
             pm.update(&targets, now);
@@ -507,7 +512,11 @@ impl Store {
         self.heads.retain(|k, _| live.contains(k));
         self.todos.retain(|k, _| conversations.contains(k));
         if let Branches::Git(g) = &mut self.branches {
-            g.prune(&list.iter().map(|s| s.cwd.clone()).collect());
+            let dirs = |s: &Session| {
+                let scanned = scans.get(&s.id).into_iter().flat_map(|r| r.dirs.clone());
+                scanned.chain([s.cwd.clone()]).collect::<Vec<_>>()
+            };
+            g.prune(&list.iter().flat_map(dirs).collect());
         }
         self.activities.retain(|k, _| live.contains(k));
         for s in &list {

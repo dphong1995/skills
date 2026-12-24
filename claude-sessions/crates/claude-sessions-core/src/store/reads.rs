@@ -242,10 +242,17 @@ impl Store {
         }
     }
 
-    pub(super) fn branch_of(&mut self, cwd: &str) -> Option<String> {
+    /// Sets `place` and `branch` from the directories the transcript went through, then the launch directory.
+    pub(super) fn set_place(&mut self, s: &mut Session, dirs: &[String]) {
         match &mut self.branches {
-            Branches::Git(g) => g.current(cwd),
-            Branches::Custom(f) => f(cwd),
+            Branches::Git(g) => {
+                let mut all = dirs.to_vec();
+                all.push(s.cwd.clone());
+                s.place = g.place(&all);
+                s.branch = s.place.as_ref().and_then(|p| p.branch.clone());
+            }
+            // The test hook maps a launch directory to its branch.
+            Branches::Custom(f) => s.branch = f(&s.cwd),
         }
     }
 

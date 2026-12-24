@@ -2,10 +2,15 @@
 
 use crate::support::*;
 use claude_sessions_core::panel_state::{EditKind, Editing, PanelState};
-use claude_sessions_core::store::{Action, Chime, Effect, NewMark, Section, Store};
+use claude_sessions_core::store::{
+    Action, Chime, Effect, NewMark, Paths, Section, Store, StoreOptions,
+};
 use claude_sessions_core::tasks::Todo;
 use claude_sessions_core::transcript::{Pending, PendingState};
+use claude_sessions_core::transcript_scanner::{ScanTarget, TranscriptScanner};
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+use std::sync::mpsc::channel;
 use std::time::{Duration, SystemTime};
 
 fn secs(t: SystemTime, s: u64) -> SystemTime {
@@ -1564,4 +1569,222 @@ fn a_too_long_command_is_never_valid_to_approve() {
     store.refresh(SystemTime::now());
     store.shown_commands.insert("t1".into());
     assert!(!store.still_valid(&approve("a", "t1")));
+}
+
+/// Repo A on `master`, repo B on `master` with the worktree `fix-int-tests`.
+struct Repos {
+    _root: TempDir,
+    a: String,
+    b: String,
+    wt: String,
+}
+
+fn repos() -> Repos {
+    let root = make_temp_dir();
+    let a = root.path().join("talo6-dct-frontend");
+    let b = root.path().join("talo6-dct-backend");
+    let wt = b.join(".worktrees/fix-int-tests");
+    let gitdir = b.join(".git/worktrees/fix-int-tests");
+    write(&a.join(".git/HEAD"), "ref: refs/heads/master\n");
+    write(&b.join(".git/HEAD"), "ref: refs/heads/master\n");
+    write(
+        &gitdir.join("HEAD"),
+        "ref: refs/heads/bugfix/fix-int-tests\n",
+    );
+    write(&gitdir.join("commondir"), "../..\n");
+    write(&wt.join(".git"), &format!("gitdir: {}\n", gitdir.display()));
+    let text = |p: &std::path::Path| p.to_str().unwrap().to_string();
+    Repos {
+        a: text(&a),
+        b: text(&b),
+        wt: text(&wt),
+        _root: root,
+    }
+}
+
+/// A store that reads real `.git` directories.
+fn git_store(
+    dir: &std::path::Path,
+    projects: &std::path::Path,
+    scanner: TranscriptScanner,
+    prs: Option<PRMonitor>,
+) -> Store {
+    Store::new(
+        Paths {
+            sessions: dir.into(),
+            projects: projects.into(),
+            tasks: dir.join("_tasks"),
+        },
+        StoreOptions {
+            scanner,
+            prs,
+            ..StoreOptions::default()
+        },
+    )
+}
+
+/// Session "a", launched in `launch`, whose transcript went through `cwds`.
+fn launched(dir: &std::path::Path, projects: &std::path::Path, launch: &str, cwds: &[&str]) {
+    let mut lines: Vec<String> = cwds
+        .iter()
+        .map(|c| {
+            json_line(serde_json::json!({"type": "user", "cwd": c, "message": {"content": "hi"}}))
+        })
+        .collect();
+    lines.push(String::new());
+    write_transcript(projects, launch, "a", &lines);
+    write_session(dir, "a", me(), "idle", 0.0, "a", launch);
+}
+
+/// A monitor that records the directories it is asked the remote of, with one open PR on the worktree's branch.
+fn recording_monitor() -> (PRMonitor, Arc<Mutex<Vec<String>>>) {
+    let api = fake(vec![pr_json(PrSpec {
+        id: 7,
+        repo: "t6engineering/talo6-dct-backend",
+        branch: "bugfix/fix-int-tests",
+        ..Default::default()
+    })]);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let remote = move |cwd: &str| {
+        seen.lock().unwrap().push(cwd.to_string());
+        Some("git@bitbucket.org:t6engineering/talo6-dct-backend.git".to_string())
+    };
+    (
+        PRMonitor::with_options(api, false, Arc::new(remote), 45.0),
+        asked,
+    )
+}
+
+#[test]
+fn the_card_follows_the_worktree_the_transcript_names() {
+    let (dir, projects, r) = (make_temp_dir(), make_temp_dir(), repos());
+    launched(dir.path(), projects.path(), &r.a, &[&r.a, &r.wt]);
+    let mut store = git_store(
+        dir.path(),
+        projects.path(),
+        TranscriptScanner::new(false),
+        None,
+    );
+    store.refresh(SystemTime::now());
+    let s = &store.sessions[0];
+    assert_eq!(s.folder(), "talo6-dct-backend");
+    assert_eq!(s.branch.as_deref(), Some("bugfix/fix-int-tests"));
+    let place = s.place.as_ref().unwrap();
+    assert_eq!(place.worktree.as_deref(), Some("fix-int-tests"));
+    assert_eq!(s.cwd, r.a);
+}
+
+#[test]
+fn a_session_without_directories_uses_its_launch_folder() {
+    let (dir, projects, r) = (make_temp_dir(), make_temp_dir(), repos());
+    write_session(dir.path(), "a", me(), "idle", 0.0, "a", &r.a);
+    write_session(dir.path(), "b", me(), "idle", 0.0, "b", "/nowhere/plain");
+    let mut store = git_store(
+        dir.path(),
+        projects.path(),
+        TranscriptScanner::new(false),
+        None,
+    );
+    store.refresh(SystemTime::now());
+    let by_id = |id: &str| store.sessions.iter().find(|s| s.id == id).unwrap();
+    assert_eq!(by_id("a").folder(), "talo6-dct-frontend");
+    assert_eq!(by_id("a").branch.as_deref(), Some("master"));
+    assert_eq!(by_id("b").folder(), "plain");
+    assert_eq!(by_id("b").branch, None);
+}
+
+#[test]
+fn the_pr_target_uses_the_place() {
+    let (dir, projects, r) = (make_temp_dir(), make_temp_dir(), repos());
+    launched(dir.path(), projects.path(), &r.a, &[&r.wt]);
+    let (prs, asked) = recording_monitor();
+    let mut store = git_store(
+        dir.path(),
+        projects.path(),
+        TranscriptScanner::new(false),
+        Some(prs),
+    );
+    store.refresh(SystemTime::now());
+    assert_eq!(
+        asked.lock().unwrap().as_slice(),
+        std::slice::from_ref(&r.wt)
+    );
+    assert_eq!(store.sessions[0].prs.len(), 1);
+}
+
+#[test]
+fn no_branch_goes_to_the_pr_monitor_before_the_first_scan() {
+    let (dir, projects, r) = (make_temp_dir(), make_temp_dir(), repos());
+    // Launched in the worktree, so the branch shown before the scan has an open PR.
+    launched(dir.path(), projects.path(), &r.wt, &[&r.wt]);
+    // Hold the scan thread on another transcript, so the session's own stays unscanned.
+    let scanner = TranscriptScanner::new(true);
+    let (held_tx, held_rx) = channel();
+    let (release_tx, release_rx) = channel::<()>();
+    scanner.set_on_publish(Box::new(move |_| {
+        let _ = held_tx.send(());
+        // Bounded: a failed assertion drops the store, which joins this thread, before `release_tx`.
+        let _ = release_rx.recv_timeout(Duration::from_secs(10));
+    }));
+    let other = write_transcript(projects.path(), &r.b, "held", &[String::new()]);
+    scanner.update(
+        vec![ScanTarget {
+            session_id: "held".into(),
+            transcript: Some(other),
+            size: Some(0),
+        }],
+        SystemTime::now(),
+    );
+    held_rx.recv().unwrap();
+    let (prs, _) = recording_monitor();
+    let mut store = git_store(dir.path(), projects.path(), scanner, Some(prs));
+    store.refresh(SystemTime::now());
+    assert_eq!(
+        store.sessions[0].branch.as_deref(),
+        Some("bugfix/fix-int-tests")
+    );
+    assert!(store.sessions[0].prs.is_empty());
+    drop(release_tx);
+}
+
+#[test]
+fn a_session_with_no_transcript_sends_its_branch() {
+    let (dir, projects, r) = (make_temp_dir(), make_temp_dir(), repos());
+    write_session(dir.path(), "a", me(), "idle", 0.0, "a", &r.wt);
+    let (prs, _) = recording_monitor();
+    let mut store = git_store(
+        dir.path(),
+        projects.path(),
+        TranscriptScanner::new(true),
+        Some(prs),
+    );
+    store.refresh(SystemTime::now());
+    assert_eq!(store.sessions[0].prs.len(), 1);
+}
+
+#[test]
+fn a_closed_session_resumes_in_its_launch_folder() {
+    let (dir, projects, r) = (make_temp_dir(), make_temp_dir(), repos());
+    let id = "0b6f3a2e-6c1d-4d3e-9a5b-1f2e3d4c5b6a";
+    let line =
+        json_line(serde_json::json!({"type": "user", "cwd": r.wt, "message": {"content": "hi"}}));
+    write_transcript(projects.path(), &r.a, id, &[line, String::new()]);
+    write_session(dir.path(), id, me(), "idle", 0.0, "a", &r.a);
+    let mut store = git_store(
+        dir.path(),
+        projects.path(),
+        TranscriptScanner::new(false),
+        None,
+    );
+    store.refresh(SystemTime::now());
+    let closed = store.sessions[0].closed(SystemTime::now());
+    assert_eq!(closed.folder(), "talo6-dct-backend");
+    assert_eq!(closed.branch.as_deref(), Some("bugfix/fix-int-tests"));
+    assert!(
+        closed
+            .shell_command()
+            .unwrap()
+            .starts_with(&format!("cd '{}' && ", r.a))
+    );
 }

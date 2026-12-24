@@ -1980,3 +1980,46 @@ fn shown_ref_is_published_before_the_worker_finishes_its_cycle() {
     m.update(&refs(&[pr_ref(1)]), at(2.0));
     assert_eq!(ids_of(&m.take_snapshot()), [1]);
 }
+
+#[test]
+fn a_repo_change_with_the_same_branch_starts_a_cycle() {
+    let api = fake(vec![pr_json(PrSpec {
+        id: 6874,
+        repo: FE,
+        branch: "feat/same",
+        ..Default::default()
+    })]);
+    let remote = |cwd: &str| {
+        let name = if cwd == "/fe" { FE } else { BE };
+        Some(format!("git@bitbucket.org:{name}.git"))
+    };
+    let m = PRMonitor::with_options(api.clone(), false, Arc::new(remote), 45.0);
+    let in_dir = |cwd: &str| {
+        let mut t = target(&[], Some("feat/same"));
+        t[0].cwd = cwd.into();
+        t
+    };
+    m.update(&in_dir("/be"), t0());
+    assert!(ids_of(&m.take_snapshot()).is_empty());
+    m.update(&in_dir("/fe"), at(1.0));
+    assert_eq!(ids_of(&m.take_snapshot()), [6874]);
+}
+
+#[test]
+fn a_branch_unknown_for_a_while_starts_no_cycle() {
+    let api = fake(vec![]);
+    let m = monitor(
+        &api,
+        Some("git@bitbucket.org:t6engineering/talo6-dct-backend.git"),
+    );
+    let calls = || n(&api, "/pullrequests");
+    m.update(&target(&[], Some("feat/a")), t0());
+    let first = calls();
+    assert!(first > 0);
+    m.update(&target(&[], None), at(1.0));
+    m.update(&target(&[], Some("feat/a")), at(2.0));
+    assert_eq!(calls(), first);
+    m.update(&target(&[], None), at(3.0));
+    m.update(&target(&[], Some("feat/b")), at(4.0));
+    assert!(calls() > first);
+}

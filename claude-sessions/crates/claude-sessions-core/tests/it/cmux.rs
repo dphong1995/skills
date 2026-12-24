@@ -230,6 +230,7 @@ fn closed_in(cwd: &str) -> ClosedSession {
         cwd: cwd.into(),
         title: "t".into(),
         branch: None,
+        repo: None,
         closed_at: SystemTime::now(),
     }
 }

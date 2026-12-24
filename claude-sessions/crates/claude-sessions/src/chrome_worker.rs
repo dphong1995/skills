@@ -2,7 +2,7 @@
 //! the front app. It runs one job at a time, off the main thread, because AX and the socket calls block.
 
 use crate::app::spawn_named;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -50,6 +50,9 @@ pub fn may_press() -> bool {
             && login_item::allowed(root_env, bundle, &PathBuf::from(home))
     })
 }
+
+/// What one run came to, and the sessions connected to Chrome after it.
+type RunResult = (Option<Outcome>, BTreeSet<String>);
 
 /// What one run works on, taken on the main thread.
 pub struct Job {
@@ -147,7 +150,7 @@ fn pick_chrome(chromes: &[i32], mcps: &[Mcp]) -> i32 {
 
 pub struct ChromeWorker {
     jobs: Sender<Job>,
-    results: Receiver<Option<Outcome>>,
+    results: Receiver<RunResult>,
     in_flight: bool,
     /// Set on drop: a run still going must not touch Chrome after the switch went off.
     cancelled: Arc<AtomicBool>,
@@ -185,7 +188,7 @@ impl ChromeWorker {
                 {
                     eprintln!("chrome-allow: {o:?}");
                 }
-                if result_tx.send(outcome).is_err() {
+                if result_tx.send((outcome, state.connected(&mcps))).is_err() {
                     break;
                 }
             }
@@ -198,15 +201,16 @@ impl ChromeWorker {
         })
     }
 
-    /// Takes finished outcomes into `store`. False once the thread is gone.
-    pub fn drain(&mut self, store: &mut Store) -> bool {
+    /// Takes finished runs into `store`. False once the thread is gone.
+    fn drain(&mut self, store: &mut Store) -> bool {
         loop {
             match self.results.try_recv() {
-                Ok(outcome) => {
+                Ok((outcome, connected)) => {
                     self.in_flight = false;
                     if let Some(o) = outcome {
-                        store.set_chrome_outcome(o, SystemTime::now());
+                        store.set_chrome_outcome(o);
                     }
+                    store.set_chrome_connected(connected);
                 }
                 Err(TryRecvError::Empty) => return true,
                 Err(TryRecvError::Disconnected) => return false,
@@ -223,6 +227,25 @@ impl ChromeWorker {
     pub fn send(&mut self, job: Job) {
         self.in_flight = self.jobs.send(job).is_ok();
     }
+}
+
+/// Takes the finished runs of `worker` into `store`, drops a worker whose thread is gone, and alone decides the sessions
+/// connected to Chrome: the last run's, and none without a worker (the switch off, or no thread), an MCP or a Chrome,
+/// since no job goes out then and no run would empty the list. Returns whether there is a Chrome an MCP could reach.
+pub fn settle(
+    worker: &mut Option<ChromeWorker>,
+    store: &mut Store,
+    mcps: &[Mcp],
+    chromes: &[i32],
+) -> bool {
+    if worker.as_mut().is_some_and(|w| !w.drain(store)) {
+        *worker = None;
+    }
+    let reachable = !mcps.is_empty() && !chromes.is_empty();
+    if worker.is_none() || !reachable {
+        store.set_chrome_connected(Default::default());
+    }
+    reachable
 }
 
 struct RealEnv {
@@ -400,9 +423,128 @@ impl Env for RealEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use claude_sessions_core::chrome_allow::LastKind;
+    use claude_sessions_core::store::{Paths, StoreOptions};
 
     const CHROME: i32 = 500;
     const EDITOR: i32 = 600;
+
+    /// A store that lists session `a`.
+    fn store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let session = format!(
+            r#"{{"pid": {}, "sessionId": "a", "cwd": "/tmp/app", "status": "idle"}}"#,
+            std::process::id()
+        );
+        std::fs::write(dir.path().join("a.json"), session).unwrap();
+        let paths = Paths {
+            sessions: dir.path().into(),
+            projects: dir.path().join("projects"),
+            tasks: dir.path().join("tasks"),
+        };
+        let mut store = Store::new(paths, StoreOptions::default());
+        store.refresh(SystemTime::now());
+        (dir, store)
+    }
+
+    /// A worker with no thread; the test holds its end of the results channel.
+    fn worker() -> (Option<ChromeWorker>, Sender<RunResult>) {
+        let (jobs, _) = channel();
+        let (result_tx, results) = channel();
+        let worker = ChromeWorker {
+            jobs,
+            results,
+            in_flight: true,
+            cancelled: Arc::default(),
+        };
+        (Some(worker), result_tx)
+    }
+
+    fn mcps() -> [Mcp; 1] {
+        [Mcp {
+            pid: 1,
+            start_us: 1,
+            session: "a".into(),
+        }]
+    }
+
+    fn run() -> RunResult {
+        let outcome = Outcome::Failed {
+            at: SystemTime::now(),
+        };
+        (Some(outcome), BTreeSet::from(["a".to_string()]))
+    }
+
+    fn connected(store: &Store) -> bool {
+        store.snapshot().chrome_connected.contains("a")
+    }
+
+    /// A worker and a store whose last run found `a` connected.
+    fn settled() -> (
+        Option<ChromeWorker>,
+        Sender<RunResult>,
+        tempfile::TempDir,
+        Store,
+    ) {
+        let (mut worker, results) = worker();
+        let (dir, mut store) = store();
+        results.send(run()).unwrap();
+        assert!(settle(&mut worker, &mut store, &mcps(), &[CHROME]));
+        assert!(connected(&store));
+        (worker, results, dir, store)
+    }
+
+    #[test]
+    fn the_last_run_stands_while_chrome_is_reachable() {
+        let (mut worker, _results, _dir, mut store) = settled();
+        settle(&mut worker, &mut store, &mcps(), &[CHROME]);
+        assert!(connected(&store));
+        assert!(worker.is_some_and(|w| w.idle()));
+    }
+
+    #[test]
+    fn nothing_is_connected_without_a_worker() {
+        // The switch off: the app drops the worker first.
+        let (_worker, _results, _dir, mut store) = settled();
+        settle(&mut None, &mut store, &mcps(), &[CHROME]);
+        assert!(!connected(&store));
+    }
+
+    #[test]
+    fn nothing_is_connected_without_a_chrome() {
+        let (mut worker, _results, _dir, mut store) = settled();
+        assert!(!settle(&mut worker, &mut store, &mcps(), &[]));
+        assert!(!connected(&store));
+    }
+
+    #[test]
+    fn nothing_is_connected_without_an_mcp() {
+        let (mut worker, _results, _dir, mut store) = settled();
+        assert!(!settle(&mut worker, &mut store, &[], &[CHROME]));
+        assert!(!connected(&store));
+    }
+
+    #[test]
+    fn a_dead_worker_is_dropped_after_its_last_outcome() {
+        let (mut worker, results, _dir, mut store) = settled();
+        results.send(run()).unwrap();
+        drop(results);
+        settle(&mut worker, &mut store, &mcps(), &[CHROME]);
+        assert!(worker.is_none());
+        assert!(!connected(&store));
+        assert_eq!(store.chrome_last.map(|l| l.kind), Some(LastKind::Failed));
+    }
+
+    #[test]
+    fn a_late_run_does_not_refill_while_chrome_is_unreachable() {
+        let (mut worker, results) = worker();
+        let (_dir, mut store) = store();
+        results.send(run()).unwrap();
+        settle(&mut worker, &mut store, &mcps(), &[]);
+        assert!(!connected(&store));
+        assert_eq!(store.chrome_last.map(|l| l.kind), Some(LastKind::Failed));
+        assert!(worker.is_some_and(|w| w.idle()));
+    }
 
     #[test]
     fn chromes_are_asked_for_on_a_front_change_and_every_few_ticks() {

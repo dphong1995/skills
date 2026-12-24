@@ -390,6 +390,7 @@ fn revive_closed_saves_the_list() {
         title: id.into(),
         cwd: "/tmp/x".into(),
         branch: None,
+        repo: None,
         closed_at: now,
     };
     ClosedStore::new(Box::new(kv.clone())).save(&ClosedSessions::new(vec![make("x"), make("y")]));

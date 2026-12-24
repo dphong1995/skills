@@ -5,6 +5,7 @@ use super::*;
 use crate::bitbucket::BitbucketError;
 use crate::closed_sessions::{ClosedSession, ClosedSessions};
 use crate::feed::FeedMonitor;
+use crate::git_branch::WorkPlace;
 use crate::jira_monitor::JiraMonitor;
 use crate::layout::{Anchor, HAnchor};
 use crate::panel_state::{EditKind, Editing};
@@ -1113,6 +1114,7 @@ fn closed_list(f: &mut Fx) {
             title: "Sửa lỗi đăng nhập".into(),
             cwd: BACKEND.into(),
             branch: Some("feat/login".into()),
+            repo: None,
             closed_at: f.at(-12.0 * 60.0),
         },
         ClosedSession {
@@ -1120,6 +1122,7 @@ fn closed_list(f: &mut Fx) {
             title: "ocr-service-a1".into(),
             cwd: OCR.into(),
             branch: None,
+            repo: None,
             closed_at: f.at(-3.0 * 3600.0),
         },
     ]);
@@ -1369,6 +1372,7 @@ fn procs_store(dir: &Path, now: SystemTime) -> Fx {
             title: "Sửa lỗi đăng nhập".into(),
             cwd: BACKEND.into(),
             branch: None,
+            repo: None,
             closed_at: f.at(-12.0 * 60.0),
         },
         ClosedSession {
@@ -1376,6 +1380,7 @@ fn procs_store(dir: &Path, now: SystemTime) -> Fx {
             title: "ocr-service-a1".into(),
             cwd: OCR.into(),
             branch: None,
+            repo: None,
             closed_at: f.at(-5.0 * 3600.0),
         },
         ClosedSession {
@@ -1383,6 +1388,7 @@ fn procs_store(dir: &Path, now: SystemTime) -> Fx {
             title: "Dọn script deploy".into(),
             cwd: INFRA.into(),
             branch: None,
+            repo: None,
             closed_at: f.at(-3.0 * 3600.0),
         },
     ]);
@@ -1396,7 +1402,7 @@ pub fn state_40_procs_live_open(dir: &Path, now: SystemTime) -> State {
     f.done()
 }
 
-/// The card of a session just let into Chrome: the notice on its folder line, before the process tail.
+/// The card of a session connected to Chrome: its own line under the folder line.
 pub fn state_62_chrome_allowed(dir: &Path, now: SystemTime) -> State {
     let (mut snap, panel) = state_40_procs_live_open(dir, now);
     let with_procs = snap
@@ -1405,7 +1411,60 @@ pub fn state_62_chrome_allowed(dir: &Path, now: SystemTime) -> State {
         .find(|s| snap.procs.get(&s.id).is_some_and(|p| p.has_suffix()))
         .map(|s| s.id.clone())
         .expect("a session with a process tail");
-    snap.chrome_allowed.insert(with_procs, now);
+    snap.chrome_connected.insert(with_procs);
+    (snap, panel)
+}
+
+/// Long repo, branch and worktree names beside two ports, heavy memory and the Chrome line, over a question.
+pub fn state_63_long_work_place(dir: &Path, now: SystemTime) -> State {
+    work_place(
+        dir,
+        now,
+        "talo6-dct-backend-with-a-very-long-repository-name-for-tests",
+        "bugfix/fix-integration-tests-that-time-out-on-slow-runners-00",
+        "fix-integration-tests-that-time-out-on-slow-runners-000000",
+    )
+}
+
+/// The same card with names of an ordinary length.
+pub fn state_64_work_place(dir: &Path, now: SystemTime) -> State {
+    work_place(
+        dir,
+        now,
+        "talo6-dct-backend",
+        "bugfix/fix-int-tests",
+        "fix-int-tests",
+    )
+}
+
+fn work_place(dir: &Path, now: SystemTime, repo: &str, branch: &str, worktree: &str) -> State {
+    let (mut snap, panel) = question(dir, now, 1);
+    let session = snap
+        .sessions
+        .iter_mut()
+        .find(|s| s.id == "a")
+        .expect("the asking session");
+    session.branch = Some(branch.into());
+    session.place = Some(WorkPlace {
+        root: BACKEND.into(),
+        repo: repo.into(),
+        branch: Some(branch.into()),
+        worktree: Some(worktree.into()),
+    });
+    snap.procs.insert(
+        "a".into(),
+        session_procs(
+            "a",
+            vec![
+                proc_group("a", 101, "vite", &[5173], 412, None),
+                proc_group("a", 102, "gradle bootRun", &[8080], 910, None),
+            ],
+            Some(claude_group("a", "Claude và MCP", 2630)),
+            None,
+            0,
+        ),
+    );
+    snap.chrome_connected.insert("a".into());
     (snap, panel)
 }
 
@@ -1703,6 +1762,8 @@ pub const STATES: &[(&str, StateFn)] = &[
     ("60-background-group", state_60_background_group),
     ("61-background-sending", state_61_background_sending),
     ("62-chrome-allowed", state_62_chrome_allowed),
+    ("63-long-work-place", state_63_long_work_place),
+    ("64-work-place", state_64_work_place),
     ("reply-1-buttons", state_reply_1_buttons),
     ("reply-2-editor", state_reply_2_editor),
     ("40-card-states", state_40_card_states),

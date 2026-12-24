@@ -42,6 +42,7 @@ fn closed(id: &str, ago_secs: u64) -> ClosedSession {
         title: format!("title {id}"),
         cwd: format!("/work/{id}"),
         branch: None,
+        repo: None,
         closed_at: SystemTime::now() - Duration::from_secs(ago_secs),
     }
 }

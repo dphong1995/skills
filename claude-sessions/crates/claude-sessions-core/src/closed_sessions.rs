@@ -27,6 +27,9 @@ pub struct ClosedSession {
     pub cwd: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The repo the session worked in; `cwd` stays the directory to resume in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
     #[serde(
         rename = "closedAt",
         serialize_with = "serialize_date",
@@ -36,8 +39,9 @@ pub struct ClosedSession {
 }
 
 impl ClosedSession {
+    /// The repo's name, else the name of `cwd`.
     pub fn folder(&self) -> String {
-        folder(&self.cwd)
+        self.repo.clone().unwrap_or_else(|| folder(&self.cwd))
     }
 
     /// `claude --resume '<id>' --permission-mode bypassPermissions`; `None` unless the id is a canonical UUID, so it is never shell-interpreted.

@@ -366,6 +366,7 @@ fn closed(id: &str) -> ClosedSession {
         title: "t".into(),
         cwd: "/work/it's".into(),
         branch: None,
+        repo: None,
         closed_at: t0(),
     }
 }

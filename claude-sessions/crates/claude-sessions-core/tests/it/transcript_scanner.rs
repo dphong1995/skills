@@ -418,3 +418,83 @@ fn large_file_scan_time() {
     assert_eq!(s.parsed_lines(), 100);
     assert_eq!(r.tickets.len(), 100);
 }
+
+fn at(cwd: &str) -> String {
+    json_line(json!({"type": "user", "cwd": cwd, "message": {"content": "hi"}}))
+}
+
+fn tool_use_at(cwd: &str, sidechain: bool) -> String {
+    json_line(
+        json!({"type": "assistant", "cwd": cwd, "isSidechain": sidechain,
+        "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}]}}),
+    )
+}
+
+fn dirs(lines: &[String]) -> Vec<String> {
+    scan(&scanner(), &transcript(lines).path).dirs
+}
+
+#[test]
+fn dirs_are_distinct_and_most_recent_first() {
+    assert_eq!(dirs(&[at("/a"), at("/b"), at("/a")]), ["/a", "/b"]);
+}
+
+#[test]
+fn a_tool_use_line_moves_the_directory() {
+    assert_eq!(dirs(&[at("/a"), tool_use_at("/b", false)]), ["/b", "/a"]);
+}
+
+#[test]
+fn a_sidechain_line_does_not() {
+    assert_eq!(dirs(&[at("/a"), tool_use_at("/b", true)]), ["/a"]);
+}
+
+#[test]
+fn cwd_inside_message_text_is_ignored() {
+    let nested = json_line(
+        json!({"type": "user", "cwd": "/a", "toolUseResult": {"cwd": "/nested"},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}}),
+    );
+    let only_nested = json_line(json!({"type": "user", "toolUseResult": {"cwd": "/nested"},
+        "message": {"content": "x"}}));
+    let lines = [
+        at("/a"),
+        user(r#"run {"cwd":"/text"}"#),
+        nested,
+        only_nested,
+    ];
+    assert_eq!(dirs(&lines), ["/a"]);
+}
+
+#[test]
+fn appended_lines_continue_the_list() {
+    let t = transcript(&[at("/a")]);
+    let s = scanner();
+    let first = scan(&s, &t.path);
+    assert_eq!(first.dirs, ["/a"]);
+    append(&t.path, &(tool_use_at("/b", false) + "\n"));
+    let second = scan(&s, &t.path);
+    assert_eq!(second.dirs, ["/b", "/a"]);
+    assert_eq!(second.version, first.version);
+}
+
+#[test]
+fn only_32_directories_are_kept() {
+    let lines: Vec<String> = (0..40).map(|i| at(&format!("/d{i}"))).collect();
+    let got = dirs(&lines);
+    assert_eq!(got.len(), 32);
+    assert_eq!(got[0], "/d39");
+    assert_eq!(got[31], "/d8");
+}
+
+#[test]
+fn unchanged_cwd_parses_nothing_more() {
+    let t = transcript(&[tool_use_at("/a", false)]);
+    let s = scanner();
+    scan(&s, &t.path);
+    let parsed = s.parsed_lines();
+    let more = tool_use_at("/a", false) + "\n" + &tool_use_at("/a", false) + "\n";
+    append(&t.path, &more);
+    assert_eq!(scan(&s, &t.path).dirs, ["/a"]);
+    assert_eq!(s.parsed_lines(), parsed);
+}

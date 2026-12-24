@@ -3,6 +3,7 @@ use claude_sessions::hits::{Click, ClickEnv, PanelChange, Target};
 use claude_sessions::theme;
 use claude_sessions::views::{Built, Canvas, View, build, card};
 use claude_sessions_core::feed::{BlockState, FeedItem, FeedOption, FeedQuestion};
+use claude_sessions_core::git_branch::WorkPlace;
 use claude_sessions_core::layout::{self, expanded_layout, expanded_size};
 use claude_sessions_core::panel_state::PanelState;
 use claude_sessions_core::procs::{GroupKind, ProcGroup, SessionProcs};
@@ -1388,6 +1389,7 @@ fn closed(id: &str) -> ClosedSession {
         title: format!("title {id}"),
         cwd: "/work/repo".into(),
         branch: Some("main".into()),
+        repo: None,
         closed_at: now() - Duration::from_secs(720),
     }
 }
@@ -5031,34 +5033,122 @@ fn outside_card_keeps_its_height() {
     assert!(heights.iter().all(|h| *h == heights[0]), "{heights:?}");
 }
 
-const CHROME_NOTICE_TEXT: &str = "· ✓ đã vào Chrome";
+const CHROME_LINE_TEXT: &str = "✓ Phiên này đang dùng Chrome";
 
 #[test]
-fn a_session_let_into_chrome_says_so_in_green_on_its_folder_line() {
+fn a_connected_session_has_a_green_line_under_its_folder_line() {
     let mut snap = snapshot(vec![finished("a"), finished("b")]);
-    snap.chrome_allowed.insert("a".to_string(), now());
+    snap.chrome_connected.insert("a".to_string());
     let scene = render(&snap, &open()).scene;
     let (folder, _) = text_cmd(card(&scene, "a"), &card::subtitle(&snap.sessions[0])).unwrap();
-    let (rect, color) = text_cmd(card(&scene, "a"), CHROME_NOTICE_TEXT).unwrap();
+    let (rect, color) = text_cmd(card(&scene, "a"), CHROME_LINE_TEXT).unwrap();
     assert_eq!(*color, theme::solid(ThemeColor::Green));
-    assert_eq!(rect.y, folder.y);
-    assert!(rect.x > folder.x);
-    assert!(!texts(card(&scene, "b")).contains(&CHROME_NOTICE_TEXT));
+    assert_eq!(rect.y, folder.y + layout::SUB_H);
+    assert!(!texts(card(&scene, "b")).contains(&CHROME_LINE_TEXT));
 }
 
 #[test]
-fn a_long_branch_is_cut_and_the_chrome_notice_stays_whole() {
-    let mut s = finished("a");
-    s.branch = Some("x".repeat(120));
+fn a_long_folder_line_is_cut_and_nothing_overlaps() {
+    let mut s = question("a");
+    s.waiting_for = Some("input needed".into());
+    let (repo, branch, worktree) = ("r".repeat(60), "b".repeat(60), "w".repeat(60));
+    s.branch = Some(branch.clone());
+    s.place = Some(WorkPlace {
+        root: "/work/repo".into(),
+        repo,
+        branch: Some(branch),
+        worktree: Some(worktree),
+    });
+    let label = layout::state_label(&s);
     let mut snap = snapshot(vec![s]);
-    snap.chrome_allowed.insert("a".to_string(), now());
+    snap.procs.insert(
+        "a".into(),
+        session_procs(
+            "a",
+            vec![
+                command("a:1", "vite", &[5173], 100),
+                command("a:2", "api", &[8080], 100),
+            ],
+            2430,
+        ),
+    );
+    snap.chrome_connected.insert("a".to_string());
     let scene = render(&snap, &open()).scene;
     let node = card(&scene, "a");
-    let rest = card::subtitle(&snap.sessions[0]);
+
+    let full = |t: &str| t.chars().count() as f64 * 7.0;
+    for part in [
+        label.as_str(),
+        "· :5173 :8080",
+        "· 2,6 GB",
+        CHROME_LINE_TEXT,
+    ] {
+        let (rect, _) = text_cmd(node, part).unwrap_or_else(|| panic!("{part}"));
+        assert!(rect.w >= full(part), "{part}: {rect:?}");
+    }
+    let rest = format!("· {}", card::subtitle(&snap.sessions[0]));
     let (folder, _) = text_cmd(node, &rest).unwrap();
-    let (rect, _) = text_cmd(node, CHROME_NOTICE_TEXT).unwrap();
-    assert_eq!(rect.w, CHROME_NOTICE_TEXT.chars().count() as f64 * 7.0);
-    assert!(folder.w < rest.chars().count() as f64 * 7.0);
-    assert!(rect.x >= folder.x + folder.w);
-    assert!(rect.x + rect.w <= layout::CARD_INSET + layout::TEXT_W);
+    assert!(folder.w < full(&rest), "{folder:?}");
+
+    let rects: Vec<_> = node
+        .cmds
+        .iter()
+        .filter_map(|c| match c {
+            DrawCmd::Text { rect, .. } | DrawCmd::Rich { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    for (i, a) in rects.iter().enumerate() {
+        assert!(a.x + a.w <= layout::CARD_INSET + layout::TEXT_W, "{a:?}");
+        for b in &rects[i + 1..] {
+            let apart =
+                a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+            assert!(apart, "{a:?} overlaps {b:?}");
+        }
+    }
+}
+
+fn placed(branch: Option<&str>) -> Session {
+    let mut s = finished("a");
+    s.branch = branch.map(String::from);
+    s.place = Some(WorkPlace {
+        root: "/work/talo6-dct-backend/.worktrees/fix-int-tests".into(),
+        repo: "talo6-dct-backend".into(),
+        branch: branch.map(String::from),
+        worktree: Some("fix-int-tests".into()),
+    });
+    s
+}
+
+#[test]
+fn subtitle_names_the_worktree() {
+    assert_eq!(
+        card::subtitle(&placed(Some("bugfix/fix-int-tests"))),
+        "talo6-dct-backend · bugfix/fix-int-tests (wt:fix-int-tests)"
+    );
+}
+
+#[test]
+fn subtitle_without_a_branch_keeps_the_worktree() {
+    assert_eq!(
+        card::subtitle(&placed(None)),
+        "talo6-dct-backend (wt:fix-int-tests)"
+    );
+}
+
+#[test]
+fn a_closed_row_shows_the_repo_and_no_worktree() {
+    let s = placed(Some("bugfix/fix-int-tests"));
+    let cs = s.closed(now());
+    let mut snap = snapshot(vec![]);
+    snap.closed = vec![cs.clone()];
+    snap.closed_rows = vec![plain_row(&cs)];
+    let mut panel = open();
+    panel.closed_open = true;
+    let built = render(&snap, &panel);
+    let all: Vec<&str> = built.scene.nodes.iter().flat_map(texts).collect();
+    assert!(
+        all.contains(&"talo6-dct-backend · bugfix/fix-int-tests"),
+        "{all:?}"
+    );
 }

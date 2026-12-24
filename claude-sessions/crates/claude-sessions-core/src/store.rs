@@ -38,8 +38,6 @@ const DEPARTED_WINDOW: f64 = 10.0;
 const SEND_TIMEOUT: f64 = 15.0;
 const HIDE_AFTER: f64 = 30.0;
 const PEEK_FOR: f64 = 5.0;
-/// How long a card says its session was let into Chrome.
-pub const CHROME_NOTICE: f64 = 5.0;
 const AGENTS_REFRESH: f64 = 30.0;
 const AGENTS_MIN_GAP: f64 = 2.0;
 const PR_STALE_AFTER: f64 = 300.0;
@@ -201,8 +199,8 @@ pub struct Store {
     pub chrome_last: Option<LastPress>,
     /// The last run found no Accessibility permission.
     pub chrome_no_permission: bool,
-    /// Session id -> when it was let into Chrome.
-    chrome_allowed: HashMap<String, SystemTime>,
+    /// The sessions connected to Chrome after the last run of the `chrome-allow` thread.
+    chrome_connected: BTreeSet<String>,
     pub empty_since: Option<SystemTime>,
     /// File reads done for the running-tool line, for tests.
     pub activity_reads: usize,
@@ -312,7 +310,7 @@ impl Store {
             chrome_auto_allow: false,
             chrome_last: None,
             chrome_no_permission: false,
-            chrome_allowed: HashMap::new(),
+            chrome_connected: BTreeSet::new(),
             empty_since: options.start_hidden.then_some(UNIX_EPOCH),
             activity_reads: 0,
             transcript_bytes_read: 0,
@@ -499,14 +497,11 @@ impl Store {
         }
     }
 
-    /// Takes what a run of `chrome_allow::run_once` came to, received at `now`: the card notice counts from then, the
-    /// last press keeps its own time.
-    pub fn set_chrome_outcome(&mut self, o: Outcome, now: SystemTime) {
+    /// Takes what a run of `chrome_allow::run_once` came to.
+    pub fn set_chrome_outcome(&mut self, o: Outcome) {
         self.chrome_no_permission = o == Outcome::NoPermission;
         let (kind, at, text) = match o {
             Outcome::Allowed { sessions, at } => {
-                self.chrome_allowed
-                    .retain(|_, t| secs_since(now, *t) < CHROME_NOTICE);
                 let first = sessions.first().map_or_else(String::new, |id| {
                     self.sessions
                         .iter()
@@ -519,8 +514,6 @@ impl Store {
                         .unwrap_or_else(|| id.chars().take(8).collect())
                 });
                 let more = sessions.len().saturating_sub(1);
-                self.chrome_allowed
-                    .extend(sessions.into_iter().map(|id| (id, now)));
                 let text = if more > 0 {
                     format!("{first} +{more}")
                 } else {
@@ -535,15 +528,16 @@ impl Store {
         self.chrome_last = Some(LastPress { kind, at, text });
     }
 
-    /// The notices still to show: young enough, and of a session that is listed.
-    fn chrome_notices(&self) -> HashMap<String, SystemTime> {
-        self.chrome_allowed
+    /// Replaces the sessions connected to Chrome; their cards say so.
+    pub fn set_chrome_connected(&mut self, sessions: BTreeSet<String>) {
+        self.chrome_connected = sessions;
+    }
+
+    fn listed_chrome_connected(&self) -> BTreeSet<String> {
+        self.chrome_connected
             .iter()
-            .filter(|(id, at)| {
-                secs_since(self.now, **at) < CHROME_NOTICE
-                    && self.sessions.iter().any(|s| s.id == **id)
-            })
-            .map(|(id, at)| (id.clone(), *at))
+            .filter(|id| self.sessions.iter().any(|s| s.id == **id))
+            .cloned()
             .collect()
     }
 
@@ -660,6 +654,7 @@ impl Store {
                     title,
                     cwd,
                     branch: None,
+                    repo: None,
                     closed_at: self.procs_at,
                 },
                 procs: Some(p.clone()),
@@ -712,7 +707,7 @@ impl Store {
             peeking: self.peeking(),
             muted: self.muted,
             bg_opacity: self.bg_opacity,
-            chrome_allowed: self.chrome_notices(),
+            chrome_connected: self.listed_chrome_connected(),
         }
     }
 

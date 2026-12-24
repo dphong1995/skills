@@ -6,7 +6,7 @@ use crate::hits::STOP_ARM_SECS;
 use claude_sessions_core::feed::{self, BlockState};
 use claude_sessions_core::layout::question_state;
 use claude_sessions_core::panel_state::PanelState;
-use claude_sessions_core::store::{CHROME_NOTICE, SendState, Snapshot};
+use claude_sessions_core::store::{SendState, Snapshot};
 use claude_sessions_core::text::{next_closed_change, next_label_change};
 use claude_sessions_core::time::{add_secs, secs_since};
 use std::time::{Duration, SystemTime};
@@ -45,11 +45,6 @@ pub fn next_rebuild(
             && feed::remaining(q, now) > 0.0
         {
             at(now + Duration::from_secs(1));
-        }
-    }
-    for t in snap.chrome_allowed.values() {
-        if secs_since(now, *t) < CHROME_NOTICE {
-            at(add_secs(*t, CHROME_NOTICE));
         }
     }
     if snap.pr_stale

@@ -5,7 +5,7 @@
 //! `chrome-devtools-mcp` that a live Claude session started.
 
 use crate::procs::{RawProc, Scan, reaches};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 
@@ -93,6 +93,8 @@ pub struct State {
     /// A run has happened: what connects from now on is new. The first run's connections are the baseline, pending
     /// but not new.
     pub started: bool,
+    /// Claude connections that were let in: pressed, or seen while no dialog was open. Each stays until it closes.
+    pub allowed: HashSet<Client>,
     /// Claude connections whose own dialog was not seen, and since when.
     pending: HashMap<Client, SystemTime>,
     /// Since when an infobar is still looked for.
@@ -100,6 +102,13 @@ pub struct State {
     /// The dialogs that may still be open and are never pressed again: judged foreign, or did not close after
     /// [`PRESSES`] presses.
     refused: Vec<u64>,
+}
+
+impl State {
+    /// The sessions of the connections that were let in, by the MCP list of the current run.
+    pub fn connected(&self, mcps: &[Mcp]) -> BTreeSet<String> {
+        sessions_of(mcps, self.allowed.iter()).into_iter().collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -246,7 +255,24 @@ pub fn run_once(env: &mut dyn Env, mcps: &[Mcp], state: &mut State) -> Option<Ou
     {
         state.infobar_pending = None;
     }
+    count_allowed(env, state);
     outcome
+}
+
+/// Drops the closed connections from the allowed ones, and takes in every Claude connection once no dialog is open: one
+/// allowed by hand, or there before the widget looked.
+fn count_allowed(env: &mut dyn Env, state: &mut State) {
+    state.allowed.retain(|c| state.known.contains(c));
+    let uncounted = state
+        .known
+        .iter()
+        .any(|c| c.pid != 0 && !state.allowed.contains(c));
+    // A refused dialog is still open. With none refused, an empty skip list hides none and forgets no dialog's number.
+    if uncounted && env.trusted() && state.refused.is_empty() && env.dialog(&[]).is_none() {
+        state
+            .allowed
+            .extend(state.known.iter().filter(|c| c.pid != 0));
+    }
 }
 
 fn still_pending(now: SystemTime, since: SystemTime) -> bool {
@@ -461,6 +487,7 @@ fn handle_dialogs(
         }
     } else {
         state.pending.retain(|c, _| !credited.contains(c));
+        state.allowed.extend(&credited);
     }
     // A client that no ownership check saw stays unknown, so the next run takes it as new.
     current.retain(|c| state.known.contains(c) || seen.contains(c));

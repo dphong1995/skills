@@ -148,6 +148,7 @@ fn plain_row(id: &str) -> ClosedRow {
         title: "t".into(),
         cwd: "/x".into(),
         branch: None,
+        repo: None,
         closed_at: SystemTime::now(),
     };
     ClosedRow {

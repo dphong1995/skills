@@ -13,6 +13,7 @@ fn closed(id: &str, at: SystemTime) -> ClosedSession {
         title: format!("t {id}"),
         cwd: "/tmp/x".into(),
         branch: Some("main".into()),
+        repo: None,
         closed_at: at,
     }
 }
@@ -87,6 +88,7 @@ fn codable_round_trip() {
         title: "Tiêu đề".into(),
         cwd: "/tmp/it's".into(),
         branch: None,
+        repo: None,
         closed_at: now,
     };
     let b = closed("b", now - Duration::from_secs(60));
@@ -220,4 +222,16 @@ fn add_leaves_pruning_to_the_caller_and_load_keeps_old_items() {
     let store = ClosedStore::new(Box::new(kv));
     store.save(&c);
     assert_eq!(ids(&store.load()), ["new", "old"]);
+}
+
+#[test]
+fn old_closed_json_without_repo_loads() {
+    let kv = MemoryStore::default();
+    kv.set_bytes(
+        "closedSessions",
+        br#"[{"id":"a","title":"t","cwd":"/tmp/x","branch":"main","closedAt":800000000.0}]"#,
+    );
+    let items = ClosedStore::new(Box::new(kv)).load().items().to_vec();
+    assert_eq!(items[0].repo, None);
+    assert_eq!(items[0].folder(), "x");
 }

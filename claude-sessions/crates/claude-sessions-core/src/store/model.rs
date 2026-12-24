@@ -4,6 +4,7 @@ use super::{CommandFit, command_fit};
 use crate::closed_sessions::{self, ClosedSession};
 use crate::credentials::Service;
 use crate::feed::{BlockState, FeedQuestion};
+use crate::git_branch::WorkPlace;
 use crate::jira::JiraTone;
 use crate::panel_state::EditKind;
 use crate::procs::SessionProcs;
@@ -11,7 +12,7 @@ use crate::pull_requests::{PRRef, PRStatus};
 use crate::quota::Quota;
 use crate::tasks::Todo;
 use crate::transcript::{Pending, PendingState};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::SystemTime;
 use url::Url;
 
@@ -112,7 +113,10 @@ pub struct Session {
     pub name_source: Option<String>,
     pub ai_title: Option<String>,
     pub first_prompt: Option<String>,
+    /// The branch shown: that of `place`.
     pub branch: Option<String>,
+    /// The checkout the session works in, which may differ from `cwd` (the launch directory); `None` outside a repo.
+    pub place: Option<WorkPlace>,
     pub todo: Option<Todo>,
     pub links: Vec<SessionLink>,
     pub activity: Option<String>,
@@ -163,6 +167,7 @@ impl Session {
             ai_title: None,
             first_prompt: None,
             branch: None,
+            place: None,
             todo: None,
             links: Vec::new(),
             activity: None,
@@ -218,8 +223,12 @@ impl Session {
         }
     }
 
+    /// The repo's name, else the name of `cwd`.
     pub fn folder(&self) -> String {
-        closed_sessions::folder(&self.cwd)
+        match &self.place {
+            Some(p) => p.repo.clone(),
+            None => closed_sessions::folder(&self.cwd),
+        }
     }
 
     /// Running subagents, foreground and background (the two are never non-zero together).
@@ -269,6 +278,7 @@ impl Session {
             title: self.title().to_string(),
             cwd: self.cwd.clone(),
             branch: self.branch.clone(),
+            repo: self.place.as_ref().map(|p| p.repo.clone()),
             closed_at: at,
         }
     }
@@ -318,8 +328,8 @@ pub struct Snapshot {
     pub peeking: bool,
     pub muted: bool,
     pub bg_opacity: f64,
-    /// Session id -> when the widget let it into Chrome, for the 5 s its card says so.
-    pub chrome_allowed: HashMap<String, SystemTime>,
+    /// The listed sessions connected to Chrome.
+    pub chrome_connected: BTreeSet<String>,
 }
 
 /// One row of `Chạy nền`: a background job whose viewer is gone.

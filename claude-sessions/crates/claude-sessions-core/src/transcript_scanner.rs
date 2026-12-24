@@ -34,6 +34,8 @@ pub struct ScanResult {
     pub pr_refs: Vec<PRRef>,
     /// Bumped whenever `absorb` adds or changes anything, so callers can cache what they derive from it.
     pub version: u64,
+    /// The distinct directories the main thread worked in, most recent first, at most `MAX_DIRS`; does not bump `version`.
+    pub dirs: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub struct ScanTarget {
 const CHUNK_BYTES: u64 = 1 << 20;
 const MAX_LINE_BYTES: usize = 4 << 20;
 const FORGET_AFTER: f64 = 30.0;
+const MAX_DIRS: usize = 32;
 
 struct State {
     url: PathBuf,
@@ -268,6 +271,8 @@ fn scan(s: &mut State, size: u64) -> usize {
                 if line.len() > MAX_LINE_BYTES {
                     continue;
                 }
+                // Before `keep`: most directory changes are on tool lines, which it drops.
+                parsed += record_cwd(line, s);
                 if s.your_turn {
                     record_tool_use(line, s);
                 }
@@ -314,6 +319,36 @@ static SIDECHAIN: LazyLock<Finder<'static>> =
 /// How Claude Code writes a tool_use block's start; the id follows up to the next quote.
 static TOOL_USE_ID_MARK: LazyLock<Finder<'static>> =
     LazyLock::new(|| Finder::new(b"\"type\":\"tool_use\",\"id\":\""));
+
+const CWD_MARK: &[u8] = b"\"cwd\":\"";
+static CWD: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(CWD_MARK));
+
+/// Moves the line's top-level `cwd` to the front of `dirs`; returns how many lines were parsed as JSON. The raw bytes
+/// never match message text (its quotes are escaped) but do match nested objects, so a value that differs from the
+/// current directory only means the line has to be parsed.
+fn record_cwd(line: &[u8], s: &mut State) -> usize {
+    let current = s.result.dirs.first().map(String::as_bytes);
+    let differs = CWD.find_iter(line).any(|at| {
+        let value = &line[at + CWD_MARK.len()..];
+        current != value.split(|b| *b == b'"').next()
+    });
+    if !differs || has(line, &SIDECHAIN) {
+        return 0;
+    }
+    let Ok(Value::Object(o)) = serde_json::from_slice::<Value>(line) else {
+        return 1;
+    };
+    if !flag(&o, "isSidechain")
+        && let Some(cwd) = o.get("cwd").and_then(Value::as_str)
+        && !cwd.is_empty()
+        && s.result.dirs.first().is_none_or(|d| d != cwd)
+    {
+        s.result.dirs.retain(|d| d != cwd);
+        s.result.dirs.insert(0, cwd.to_string());
+        s.result.dirs.truncate(MAX_DIRS);
+    }
+    1
+}
 
 /// Remembers the tool_use ids of a main-thread assistant line, so a later report of that agent continues the turn.
 fn record_tool_use(line: &[u8], s: &mut State) {

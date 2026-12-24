@@ -5,7 +5,7 @@ use claude_sessions_core::chrome_allow::{
     Client, Env, LastKind, Look, Mcp, Outcome, Peer, State, claude_mcps, run_once,
 };
 use claude_sessions_core::procs::{RawProc, Scan};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -70,6 +70,7 @@ fn knowing(clients: &[Client]) -> State {
     let mut state = State::default();
     state.started = true;
     state.known.extend(clients);
+    state.allowed.extend(clients);
     state
 }
 
@@ -854,6 +855,133 @@ fn second_session_stays_pending_after_a_refusal_at_the_press() {
     assert_eq!(env.dialogs, [1]);
 }
 
+/// The sessions connected to Chrome after the last run, by the scan's MCP list.
+fn connected(env: &Fake, state: &State) -> Vec<String> {
+    state.connected(&env.scanned).into_iter().collect()
+}
+
+#[test]
+fn a_pressed_connection_counts() {
+    let mut env = Fake::new(&[(1, 10)]);
+    env.dialogs = vec![1];
+    let mut state = knowing(&[]);
+    allowed(env.run(&mut state));
+    assert_eq!(connected(&env, &state), ["s1"]);
+}
+
+#[test]
+fn a_connection_allowed_by_hand_counts_when_its_dialog_is_gone() {
+    let mut env = Fake::new(&[(1, 10)]);
+    env.dialogs = vec![1];
+    env.after(600 * MS, |f| f.dialogs.clear());
+    let mut state = knowing(&[]);
+    assert_eq!(env.run(&mut state), None);
+    assert_eq!(connected(&env, &state), ["s1"]);
+}
+
+#[test]
+fn a_connection_with_an_open_dialog_does_not_count() {
+    // Open for longer than the connection stays pending.
+    let mut env = Fake::new(&[(1, 10)]);
+    env.dialogs = vec![1];
+    let mut state = knowing(&[]);
+    state.known.insert(client(1, 10));
+    assert_eq!(env.run(&mut state), None);
+    assert!(connected(&env, &state).is_empty());
+    // Refused: it stays open and is never pressed.
+    let mut env = Fake::new(&[(1, 10)]);
+    env.peers.push(99);
+    env.dialogs = vec![1];
+    let mut state = knowing(&[]);
+    assert!(is_foreign(&env.run(&mut state)));
+    assert!(connected(&env, &state).is_empty());
+    env.run(&mut state);
+    assert!(connected(&env, &state).is_empty());
+}
+
+#[test]
+fn a_baseline_connection_counts_when_no_dialog_is_open() {
+    let mut env = Fake::new(&[(1, 10)]);
+    let mut state = State::default();
+    env.run(&mut state);
+    assert_eq!(connected(&env, &state), ["s1"]);
+}
+
+#[test]
+fn a_counted_connection_stays_while_another_dialog_is_open() {
+    let mut env = Fake::new(&[(1, 10)]);
+    let mut state = State::default();
+    env.run(&mut state);
+    env.peers = vec![10, 20, 99];
+    env.clients.push(client(2, 20));
+    env.scanned.push(mcp(2, "s2"));
+    env.dialogs = vec![1];
+    assert!(is_foreign(&env.run(&mut state)));
+    assert_eq!(connected(&env, &state), ["s1"]);
+}
+
+#[test]
+fn a_closed_connection_stops_counting() {
+    let mut env = Fake::new(&[(1, 10)]);
+    let mut state = State::default();
+    env.run(&mut state);
+    env.clients.clear();
+    env.peers.clear();
+    env.run(&mut state);
+    assert!(connected(&env, &state).is_empty());
+}
+
+#[test]
+fn nothing_new_counts_without_permission() {
+    let mut env = Fake::new(&[(1, 10)]);
+    let mut state = State::default();
+    env.run(&mut state);
+    env.trusted = false;
+    env.peers.push(20);
+    env.clients.push(client(2, 20));
+    env.scanned.push(mcp(2, "s2"));
+    env.run(&mut state);
+    assert_eq!(connected(&env, &state), ["s1"]);
+}
+
+#[test]
+fn fewer_dialogs_than_connections_count_once_none_is_open() {
+    let mut env = Fake::new(&[(1, 10), (2, 20)]);
+    env.dialogs = vec![1];
+    // The permission goes away right after the press: only the press could count them now.
+    env.after(1300 * MS, |f| f.trusted = false);
+    let mut state = knowing(&[]);
+    allowed(env.run(&mut state));
+    assert!(connected(&env, &state).is_empty());
+    env.trusted = true;
+    env.run(&mut state);
+    assert_eq!(connected(&env, &state), ["s1", "s2"]);
+}
+
+#[test]
+fn a_new_session_id_of_the_same_mcp_is_used() {
+    let mut env = Fake::new(&[(1, 10)]);
+    let mut state = State::default();
+    env.run(&mut state);
+    env.scanned = vec![mcp(1, "after-clear")];
+    assert_eq!(connected(&env, &state), ["after-clear"]);
+}
+
+#[test]
+fn no_dialog_lookup_when_every_connection_counts() {
+    let mut env = Fake::new(&[(1, 10)]);
+    let mut state = State::default();
+    env.run(&mut state);
+    assert_eq!(connected(&env, &state), ["s1"]);
+    // The pending connection is still looked for, once a run, as before; counting adds no lookup.
+    let lookups = env.dialog_lookups;
+    env.run(&mut state);
+    assert_eq!(env.dialog_lookups, lookups + 1);
+    env.wait(Duration::from_secs(60));
+    env.run(&mut state);
+    assert_eq!(env.dialog_lookups, lookups + 1);
+}
+
 fn session(dir: &std::path::Path, id: &str) {
     put_session(dir, id, me());
 }
@@ -863,56 +991,32 @@ fn put_session(dir: &std::path::Path, id: &str, pid: i32) {
 }
 
 #[test]
-fn allowed_outcome_shows_for_five_seconds() {
+fn connected_sessions_are_in_the_snapshot_until_replaced() {
     let dir = make_temp_dir();
     let mut store = make_store(dir.path());
     session(dir.path(), "a");
     let now = SystemTime::now();
     store.refresh(now);
     let title = store.sessions[0].title().to_string();
-    store.set_chrome_outcome(
-        Outcome::Allowed {
-            sessions: vec!["a".into()],
-            at: now,
-        },
-        now,
-    );
-    assert_eq!(store.snapshot().chrome_allowed.get("a"), Some(&now));
+    store.set_chrome_outcome(Outcome::Allowed {
+        sessions: vec!["a".into()],
+        at: now,
+    });
+    store.set_chrome_connected(BTreeSet::from(["a".to_string()]));
     let last = store.chrome_last.clone().unwrap();
     assert_eq!(
         (last.kind, last.at, last.text),
         (LastKind::Allowed, now, title.clone())
     );
-    store.refresh(now + Duration::from_secs(4));
-    assert!(store.snapshot().chrome_allowed.contains_key("a"));
-    store.refresh(now + Duration::from_secs(5));
-    assert!(store.snapshot().chrome_allowed.is_empty());
-    store.set_chrome_outcome(
-        Outcome::Allowed {
-            sessions: vec!["a".into(), "gone-session".into()],
-            at: now,
-        },
-        now,
-    );
+    store.refresh(now + Duration::from_secs(60));
+    assert!(store.snapshot().chrome_connected.contains("a"));
+    store.set_chrome_connected(BTreeSet::new());
+    assert!(store.snapshot().chrome_connected.is_empty());
+    store.set_chrome_outcome(Outcome::Allowed {
+        sessions: vec!["a".into(), "gone-session".into()],
+        at: now,
+    });
     assert_eq!(store.chrome_last.unwrap().text, format!("{title} +1"));
-}
-
-#[test]
-fn notice_counts_from_when_the_store_receives_the_outcome() {
-    let dir = make_temp_dir();
-    let mut store = make_store(dir.path());
-    session(dir.path(), "a");
-    let pressed = SystemTime::now();
-    let received = pressed + Duration::from_secs(3);
-    store.refresh(received);
-    let outcome = Outcome::Allowed {
-        sessions: vec!["a".into()],
-        at: pressed,
-    };
-    store.set_chrome_outcome(outcome, received);
-    store.refresh(received + Duration::from_secs(4));
-    assert!(store.snapshot().chrome_allowed.contains_key("a"));
-    assert_eq!(store.chrome_last.unwrap().at, pressed);
 }
 
 #[test]
@@ -920,40 +1024,31 @@ fn other_outcomes_fill_the_status() {
     let dir = make_temp_dir();
     let mut store = make_store(dir.path());
     let at = SystemTime::now();
-    store.set_chrome_outcome(Outcome::NoPermission, SystemTime::now());
+    store.set_chrome_outcome(Outcome::NoPermission);
     assert!(store.chrome_no_permission && store.chrome_last.is_none());
-    store.set_chrome_outcome(
-        Outcome::Foreign {
-            name: "python3".into(),
-            at,
-        },
+    store.set_chrome_outcome(Outcome::Foreign {
+        name: "python3".into(),
         at,
-    );
+    });
     assert!(!store.chrome_no_permission);
     let last = store.chrome_last.clone().unwrap();
     assert_eq!(
         (last.kind, last.text.as_str()),
         (LastKind::Foreign, "python3")
     );
-    store.set_chrome_outcome(Outcome::Failed { at }, at);
+    store.set_chrome_outcome(Outcome::Failed { at });
     assert_eq!(store.chrome_last.unwrap().kind, LastKind::Failed);
 }
 
 #[test]
-fn notice_ends_with_session() {
+fn a_session_that_ended_is_not_connected() {
     let dir = make_temp_dir();
     let mut store = make_store(dir.path());
     session(dir.path(), "a");
     let now = SystemTime::now();
     store.refresh(now);
-    store.set_chrome_outcome(
-        Outcome::Allowed {
-            sessions: vec!["a".into()],
-            at: now,
-        },
-        now,
-    );
+    store.set_chrome_connected(BTreeSet::from(["a".to_string()]));
     std::fs::remove_file(dir.path().join("a.json")).unwrap();
     store.refresh(now + Duration::from_secs(1));
-    assert!(store.snapshot().chrome_allowed.is_empty());
+    assert!(store.snapshot().chrome_connected.is_empty());
 }

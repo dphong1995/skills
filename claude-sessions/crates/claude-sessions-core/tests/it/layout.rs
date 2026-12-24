@@ -1,9 +1,13 @@
+use crate::size_model::FakeMeasure;
+use crate::support::{make_store, make_temp_dir};
 use claude_sessions_core::geometry::{Point, Rect, Size};
 use claude_sessions_core::layout::{
     self, Anchor, CANVAS, COLLAPSED, EXPANDED_WIDTH, HAnchor, MARGIN, canvas_frame, clamp,
     clamp_drag, drag_origin, is_drag, legacy_offset, migrate, near, offset, origin, pill,
     pill_centre, relative_origin, settled_pill_origin,
 };
+use claude_sessions_core::panel_state::PanelState;
+use claude_sessions_core::store::Session;
 
 const SCR: Rect = Rect::new(0.0, 0.0, 1512.0, 982.0);
 const EXT: Rect = Rect::new(1512.0, 0.0, 2560.0, 1440.0);
@@ -330,4 +334,21 @@ fn offset_round_trips_across_origin_change() {
         Some(p(300.0, 900.0))
     );
     assert_eq!(origin(&[1.0], EXT), None);
+}
+
+#[test]
+fn the_chrome_line_adds_one_line_to_the_head() {
+    let dir = make_temp_dir();
+    let mut store = make_store(dir.path());
+    let mut s = Session::new("a", "a", "/x", "idle");
+    s.last_reply = Some("Đã sửa xong".into());
+    store.sessions = vec![s.clone()];
+    let mut snap = store.snapshot();
+    let panel = PanelState::new();
+    let off = layout::card_layout(&s, &snap, &panel, &FakeMeasure);
+    snap.chrome_connected.insert("a".into());
+    let on = layout::card_layout(&s, &snap, &panel, &FakeMeasure);
+    assert_eq!(on.blocks[0].h - off.blocks[0].h, 15.0);
+    assert_eq!(on.blocks[1].y - off.blocks[1].y, 15.0);
+    assert_eq!(on.height - off.height, 15.0);
 }

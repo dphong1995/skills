@@ -9,6 +9,9 @@ Widget macOS nổi luôn nằm trên cùng, hiện các session Claude Code đan
 ### Danh sách mở rộng
 Rê chuột vào viên thì mở danh sách các session, mỗi thẻ có icon trạng thái, tiêu đề kèm tag trạng thái (`chờ duyệt`, `chờ trả lời`, `xong`, `đang chạy`, `chờ N agent nền`, `chờ agent nền`, `chờ lệnh nền`), thư mục, vạch màu ở mép trái và cột phải cố định gồm thời gian và nút icon nhanh. Danh sách là một khung kính (vibrancy thật) rộng 560 pt, bo góc 20 pt, hiện ra bằng scale + mờ dần từ góc của viên (0.28 s, đóng 0.16 s). Header cao 38 pt gom quota `5h` / `Tuần` dạng vòng và số session theo nhóm màu, cả hai ở đầu phải để tai thỏ MacBook không che (vòng `5h` kèm `reset HH:mm` hoặc dự báo `hết ~HH:mm` màu đỏ, rồi tới vòng `Tuần`; hẹp thì ghi chú reset, rồi `Tuần` nhường chỗ). Session xếp trong các nhóm bo góc `Cần bạn`, `Xong`, `Đang chạy`; nút `Trả lời…` / `Dừng` chỉ hiện trên dòng đang rê chuột hoặc đang chọn bằng bàn phím (thẻ ngoài cmux thì là `✕`); dòng đang chạy có thanh tiến độ mảnh kèm dòng task; PR của session nằm trong một danh sách bo góc, mỗi PR một mục cao 42 pt (PR đã merge/đóng đã xem thì gom vào một dòng); bấm vào mục để mở PR. Câu hỏi của Claude hiện thành danh sách đánh số với đáp án dạng radio, mỗi đáp án có mô tả luôn hiện; nút chính (`Cho phép`, `Gửi`) là viên thuốc màu xanh dương, ô trả lời bo tròn với nút gửi tròn xanh.
 
+### Dòng thư mục
+Dòng dưới tiêu đề ghi nơi phiên đang làm: `<repo> · <nhánh> (wt:<worktree>)`, rồi ` · N agent`. Checkout chính không có `(wt:…)`, HEAD tách rời thì `<repo> (wt:<worktree>)`, không thuộc repo nào thì là tên thư mục; dài quá thì cắt cuối bằng `…`, trạng thái, cổng và RAM giữ đủ, nên trên thẻ cùng lúc có câu hỏi, cổng và RAM, nhánh và `(wt:…)` có thể bị che mất. Đã vào worktree rồi về checkout chính của cùng repo thì thẻ vẫn giữ worktree gần nhất (tới khi nó bị xoá hoặc phiên sang repo hay worktree khác), nên có thể khác HUD. PR của phiên được tìm theo đúng repo và nhánh này.
+
 ### Phím tắt bàn phím
 Bấm phím tắt mở widget (`⌃⌥Space`) thì thẻ được chọn bằng vòng viền trắng và điều khiển bằng bàn phím:
 
@@ -112,8 +115,9 @@ Giới hạn: process chạy riêng từ binary hệ thống (ví dụ `sleep 60
 ## Tự nhấn Allow cho Chrome
 
 Công tắc `Tự nhấn Allow cho Claude` trong `Cài đặt`, nhóm `CHROME` (mặc định tắt): widget nhấn `Allow` trên hộp thoại
-remote debugging của Chrome khi mọi kết nối đều của Claude, và đóng thanh báo tự động hoá. Thẻ phiên vừa vào Chrome hiện
-`· ✓ đã vào Chrome` trong 5 giây. Cần quyền ở Privacy & Security → `Device Control and Data Access` (macOS 27; bản
+remote debugging của Chrome khi mọi kết nối đều của Claude, và đóng thanh báo tự động hoá. Phiên đang nối với Chrome (kể cả khi bạn tự nhấn `Allow`, kể cả sau khi mở lại
+widget) có dòng xanh riêng `✓ Phiên này đang dùng Chrome` dưới dòng thư mục; dòng mất khi kết nối đóng, đóng Chrome hoặc
+tắt công tắc. Cần quyền ở Privacy & Security → `Device Control and Data Access` (macOS 27; bản
 trước gọi là `Accessibility`). Build từ nguồn thì chạy `bash claude-sessions/signing.sh` một lần trước khi build để
 quyền không mất sau mỗi lần build.
 Khi macOS hỏi có cho dùng khoá ký không, chọn `Allow`, đừng chọn `Always Allow`: đã `Always Allow` thì tiến trình nào
@@ -121,7 +125,7 @@ của bạn cũng ký được một binary thừa hưởng quyền Accessibilit
 hỏi về khoá này khi bạn không chạy `signing.sh` hay build, chọn `Deny`. Hành vi đầy đủ và khi nào widget không nhấn:
 [README gốc](../README.md#tự-nhấn-allow-cho-chrome).
 
-![Thẻ vừa vào Chrome](crates/claude-sessions/tests/snapshots/62-chrome-allowed.png)
+![Thẻ đang dùng Chrome](crates/claude-sessions/tests/snapshots/62-chrome-allowed.png)
 
 ## Cài và chạy
 
