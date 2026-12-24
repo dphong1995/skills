@@ -348,6 +348,7 @@ fn settings_states() -> Result<(), String> {
     use claude_sessions::hotkey::Hotkeys;
     use claude_sessions::settings_model::{CheckState, SettingsModel};
     use claude_sessions::views::settings::{SettingsView, build as build_settings};
+    use claude_sessions_core::chrome_allow::{LastKind, LastPress};
     use claude_sessions_core::credentials::Service::{Bitbucket, Jira};
     use claude_sessions_core::kv::MemoryStore;
     use claude_sessions_core::pull_requests::DEFAULT_PROMPT;
@@ -377,28 +378,45 @@ fn settings_states() -> Result<(), String> {
         s.bg_opacity = 0.92;
         s
     };
-    type Tweak = fn(&mut SettingsModel, &mut Hotkeys);
-    let cases: [(&str, bool, Appearance, Tweak); 7] = [
-        ("settings-default", true, Appearance::Dark, |_, _| {}),
-        ("settings-checking", true, Appearance::Dark, |m, _| {
+    type Tweak = fn(&mut Store, &mut SettingsModel, &mut Hotkeys);
+    let cases: [(&str, bool, Appearance, Tweak); 9] = [
+        ("settings-default", true, Appearance::Dark, |_, _, _| {}),
+        ("settings-checking", true, Appearance::Dark, |_, m, _| {
             m.jira.check = CheckState::Checking;
         }),
-        ("settings-check-ok", true, Appearance::Dark, |m, _| {
+        ("settings-check-ok", true, Appearance::Dark, |_, m, _| {
             m.jira.check = CheckState::Ok("✓ Token dùng được · ban@cong-ty.com".into());
         }),
-        ("settings-save-401", true, Appearance::Dark, |m, _| {
+        ("settings-save-401", true, Appearance::Dark, |_, m, _| {
             m.jira.check = CheckState::Failed("✗ Jira trả về 401: email hoặc token sai".into());
         }),
         (
             "settings-hotkey-conflict",
             true,
             Appearance::Dark,
-            |_, h| {
+            |_, _, h| {
                 h.failed.insert("open");
             },
         ),
-        ("settings-no-token", false, Appearance::Dark, |_, _| {}),
-        ("settings-light", true, Appearance::Light, |_, _| {}),
+        ("settings-no-token", false, Appearance::Dark, |_, _, _| {}),
+        ("settings-light", true, Appearance::Light, |_, _, _| {}),
+        ("settings-chrome-on", true, Appearance::Dark, |s, _, _| {
+            s.chrome_auto_allow = true;
+            s.chrome_last = Some(LastPress {
+                kind: LastKind::Allowed,
+                at: fixed_now(),
+                text: "Sửa trang đăng nhập".into(),
+            });
+        }),
+        (
+            "settings-chrome-no-permission",
+            true,
+            Appearance::Dark,
+            |s, _, _| {
+                s.chrome_auto_allow = true;
+                s.chrome_no_permission = true;
+            },
+        ),
     ];
     let out = snapshots_out();
     let refs = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots");
@@ -406,15 +424,18 @@ fn settings_states() -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let mut failures = Vec::new();
     for (name, accounts, appearance, tweak) in cases {
-        let store = make(accounts);
+        let mut store = make(accounts);
         let mut model = SettingsModel::new(&store, DEFAULT_PROMPT, true);
         let mut hotkeys = Hotkeys::load(&MemoryStore::default());
-        tweak(&mut model, &mut hotkeys);
+        tweak(&mut store, &mut model, &mut hotkeys);
+        let clock = |_: std::time::SystemTime| "11:02".to_string();
         let built = build_settings(&SettingsView {
             model: &model,
             store: &store,
             hotkeys: &hotkeys,
             measure: &CoreTextMeasure,
+            clock: &clock,
+            now: fixed_now(),
             max_h: 2000.0,
         });
         failures.extend(check_snapshot(

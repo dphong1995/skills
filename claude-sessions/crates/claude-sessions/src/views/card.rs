@@ -20,6 +20,8 @@ use claude_sessions_core::text;
 /// Space before each part of the process tail, and the chevron at its end.
 const SUFFIX_GAP: f64 = 4.0;
 const SUFFIX_CHEVRON_W: f64 = 8.0;
+/// On the folder line for a few seconds after the session was let into Chrome.
+const CHROME_NOTICE: &str = "· ✓ đã vào Chrome";
 
 pub fn key(id: &str) -> String {
     format!("card-{id}")
@@ -171,7 +173,17 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
         (sub.x + w + 4.0, format!("· {}", subtitle(s)))
     };
     let avail = (sub.x + sub.w - rest_x).max(0.0);
-    // The process tail keeps its room; the folder part gives way first.
+    // The Chrome notice and the process tail keep their room; the folder part gives way first.
+    let notice_w = if snap.chrome_allowed.contains_key(&s.id) {
+        ctx.text_w(CHROME_NOTICE, &theme::SUB_EM_FONT).ceil()
+    } else {
+        0.0
+    };
+    let notice_room = if notice_w > 0.0 {
+        notice_w + SUFFIX_GAP
+    } else {
+        0.0
+    };
     let procs = view.snap.procs.get(&s.id);
     let suffix = procs.map(procs_suffix).unwrap_or_default();
     let widths: Vec<f64> = suffix
@@ -183,7 +195,7 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
     } else {
         widths.iter().map(|w| w + SUFFIX_GAP).sum::<f64>() + SUFFIX_CHEVRON_W
     };
-    let rest_w = (avail - suffix_w).max(0.0);
+    let rest_w = (avail - notice_room - suffix_w).max(0.0);
     if rest_w > 0.0 {
         c.text(
             Rect::new(rest_x, sub.y, rest_w, SUB_H),
@@ -194,8 +206,19 @@ pub fn node(ctx: &mut Ctx, s: &Session, y: f64, layout: &CardLayout, pos: RowPos
             Align::Left,
         );
     }
+    let after_rest = rest_x + ctx.text_w(&rest, &theme::SUB_FONT).ceil().min(rest_w) + SUFFIX_GAP;
+    if notice_w > 0.0 {
+        c.text(
+            Rect::new(after_rest, sub.y, notice_w, SUB_H),
+            CHROME_NOTICE,
+            theme::SUB_EM_FONT,
+            theme::solid(ThemeColor::Green),
+            1,
+            Align::Left,
+        );
+    }
     if !suffix.is_empty() {
-        let start = rest_x + ctx.text_w(&rest, &theme::SUB_FONT).ceil().min(rest_w) + SUFFIX_GAP;
+        let start = after_rest + notice_room;
         let mut x = start;
         for ((text, color), w) in suffix.iter().zip(&widths) {
             c.text(

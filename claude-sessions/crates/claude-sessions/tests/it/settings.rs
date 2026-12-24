@@ -1,10 +1,12 @@
 //! The `UserDefaults` settings: load into the store, write back what changed.
 
 use claude_sessions::settings::{self, BG_OPACITIES};
+use claude_sessions_core::chrome_allow::{LastKind, LastPress};
 use claude_sessions_core::kv::{KeyValueStore, MemoryStore};
 use claude_sessions_core::pull_requests::DEFAULT_PROMPT;
 use claude_sessions_core::store::{Paths, Store, StoreOptions};
 use serde_json::{Map, Value};
+use std::time::{Duration, UNIX_EPOCH};
 
 fn store(dir: &std::path::Path) -> Store {
     Store::new(
@@ -114,4 +116,60 @@ fn jira_site_round_trips() {
     store.jira_site = None;
     settings::persist_store(&kv, &mut saved, &store, &prompt);
     assert_eq!(kv.get_string("jiraSite"), None);
+}
+
+#[test]
+fn chrome_switch_is_off_by_default_and_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = store(dir.path());
+    let kv = MemoryStore::default();
+    let mut saved = settings::load(&kv, &mut store);
+    assert!(!store.chrome_auto_allow);
+    let prompt = saved.pr_prompt.clone();
+    store.chrome_auto_allow = true;
+    settings::persist_store(&kv, &mut saved, &store, &prompt);
+    assert_eq!(kv.get_bool("chromeAutoAllow"), Some(true));
+    let mut again = self::store(dir.path());
+    settings::load(&kv, &mut again);
+    assert!(again.chrome_auto_allow);
+}
+
+#[test]
+fn last_press_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = store(dir.path());
+    let kv = MemoryStore::default();
+    let mut saved = settings::load(&kv, &mut store);
+    let prompt = saved.pr_prompt.clone();
+    for kind in [LastKind::Allowed, LastKind::Foreign, LastKind::Failed] {
+        let last = LastPress {
+            kind,
+            at: UNIX_EPOCH + Duration::from_secs(1_800_000_000),
+            text: "Sửa trang đăng nhập".into(),
+        };
+        store.chrome_last = Some(last.clone());
+        settings::persist_store(&kv, &mut saved, &store, &prompt);
+        let mut again = self::store(dir.path());
+        settings::load(&kv, &mut again);
+        assert_eq!(again.chrome_last, Some(last));
+    }
+}
+
+#[test]
+fn bad_last_press_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let kv = MemoryStore::default();
+    for bad in [
+        "",
+        "not json",
+        "{}",
+        r#"{"kind":"x","atMs":1,"text":""}"#,
+        r#"{"kind":"allowed","atMs":"1","text":""}"#,
+        r#"{"kind":"allowed","atMs":1}"#,
+    ] {
+        kv.set_string("chromeAllowLast", bad);
+        let mut store = store(dir.path());
+        settings::load(&kv, &mut store);
+        assert_eq!(store.chrome_last, None, "{bad}");
+    }
 }

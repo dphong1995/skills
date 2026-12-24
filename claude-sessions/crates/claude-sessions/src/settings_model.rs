@@ -3,12 +3,15 @@
 //! token field holds text, and the app adds the text to a check or save from the native field.
 
 use std::collections::{BTreeSet, HashMap};
+use std::time::SystemTime;
 
 use crate::hotkey::Which;
+use claude_sessions_core::chrome_allow::{LastKind, LastPress};
 use claude_sessions_core::credentials::Service;
 use claude_sessions_core::pull_requests::DEFAULT_PROMPT;
 use claude_sessions_core::scene::ThemeColor;
 use claude_sessions_core::store::{ConnectionLine, Store};
+use claude_sessions_core::time::secs_since;
 use claude_sessions_core::url_guard::{self, TokenHost};
 use url::Url;
 
@@ -18,11 +21,16 @@ pub const SITE_KEY: &str = "settings.site";
 const EMAIL_PREFIX: &str = "settings.email.";
 const TOKEN_PREFIX: &str = "settings.token.";
 
-/// What the window shows that changes on its own: per service, its connection line and account, plus the failed hotkeys.
+/// What the window shows that changes on its own: per service, its connection line and account, the failed hotkeys, and
+/// the `CHROME` group (switch, last press, missing permission, the button just clicked).
 pub type ExternalKey = (
     Vec<(ConnectionLine, Option<String>)>,
     BTreeSet<&'static str>,
+    (bool, Option<LastPress>, bool, bool),
 );
+
+/// How long the Accessibility button reads `Đã mở` after a click.
+const OPENED_SECS: f64 = 3.0;
 
 /// The refusal of `Lưu` with no token typed.
 pub const NEED_TOKEN: &str = "✗ Nhập token mới để lưu";
@@ -187,6 +195,8 @@ pub struct SettingsModel {
     pub site: String,
     pub jira: ServiceForm,
     pub bitbucket: ServiceForm,
+    /// When the Accessibility button was last clicked.
+    pub accessibility_opened: Option<SystemTime>,
 }
 
 impl SettingsModel {
@@ -199,7 +209,13 @@ impl SettingsModel {
             site: store.jira_site.clone().unwrap_or_default(),
             jira: ServiceForm::new(email(Service::Jira)),
             bitbucket: ServiceForm::new(email(Service::Bitbucket)),
+            accessibility_opened: None,
         }
+    }
+
+    pub fn just_opened(&self, now: SystemTime) -> bool {
+        self.accessibility_opened
+            .is_some_and(|at| secs_since(now, at) < OPENED_SECS)
     }
 
     pub fn form(&self, s: Service) -> &ServiceForm {
@@ -253,6 +269,8 @@ impl SettingsModel {
 pub enum SettingsAction {
     SetOpacity(f64),
     ToggleMute,
+    ToggleChromeAllow,
+    OpenAccessibility,
     PickHotkey(Which),
     PromptChanged(String),
     PromptCommit,
@@ -286,12 +304,17 @@ pub enum SettingsEffect {
     },
     OpenTokenPage,
     CloseWindow,
+    /// Shows the macOS prompt for the Accessibility permission.
+    RequestAccessibility,
+    /// Opens the Accessibility pane of System Settings.
+    OpenAccessibility,
 }
 
 pub fn apply(
     model: &mut SettingsModel,
     store: &mut Store,
     action: SettingsAction,
+    now: SystemTime,
 ) -> Vec<SettingsEffect> {
     use SettingsAction as A;
     match action {
@@ -302,6 +325,18 @@ pub fn apply(
         A::ToggleMute => {
             store.muted = !store.muted;
             vec![SettingsEffect::Persist]
+        }
+        A::ToggleChromeAllow => {
+            store.chrome_auto_allow = !store.chrome_auto_allow;
+            let mut effects = vec![SettingsEffect::Persist];
+            if store.chrome_auto_allow && store.chrome_no_permission {
+                effects.push(SettingsEffect::RequestAccessibility);
+            }
+            effects
+        }
+        A::OpenAccessibility => {
+            model.accessibility_opened = Some(now);
+            vec![SettingsEffect::OpenAccessibility]
         }
         A::PickHotkey(w) => vec![SettingsEffect::PopupHotkey(w)],
         A::OpenTokenPage => vec![SettingsEffect::OpenTokenPage],
@@ -356,8 +391,8 @@ pub fn apply(
         A::Check(s) => start(model, store, s, Job::Check),
         A::Save(s) => start(model, store, s, Job::Save),
         A::Close => {
-            let mut effects = apply(model, store, A::PromptCommit);
-            effects.extend(apply(model, store, A::SiteCommit));
+            let mut effects = apply(model, store, A::PromptCommit, now);
+            effects.extend(apply(model, store, A::SiteCommit, now));
             effects.push(SettingsEffect::CloseWindow);
             effects
         }
@@ -432,12 +467,52 @@ pub fn status_line(model: &SettingsModel, store: &Store, service: Service) -> (S
     (store.connection_status(service), color)
 }
 
-/// What the Settings window shows that the monitors, the app and the hotkey registration change on their own: the connection
-/// lines, the accounts and the failed hotkeys. The tick re-renders the window only when this differs from the last render's.
-pub fn external_key(store: &Store, failed: &BTreeSet<&'static str>) -> ExternalKey {
+/// The status line under the Chrome switch and its colour; `clock` gives the local `HH:MM`.
+pub fn chrome_line(store: &Store, clock: &dyn Fn(SystemTime) -> String) -> (String, ThemeColor) {
+    let quiet = |text: &str| (text.to_string(), ThemeColor::TextSecondary);
+    if !store.chrome_auto_allow {
+        return quiet("Chrome sẽ hỏi mỗi khi một phiên Claude kết nối");
+    }
+    if store.chrome_no_permission {
+        return (
+            "Cần quyền điều khiển máy (Accessibility)".to_string(),
+            ThemeColor::Red,
+        );
+    }
+    let Some(last) = &store.chrome_last else {
+        return quiet("Đang bật");
+    };
+    let at = clock(last.at);
+    match last.kind {
+        LastKind::Allowed => quiet(&format!("Lần cuối: {at}, {}", last.text)),
+        LastKind::Foreign => (
+            format!("{at}: không nhấn, có kết nối từ {}", last.text),
+            ThemeColor::Orange,
+        ),
+        LastKind::Failed => (
+            format!("{at}: không nhấn được, hãy nhấn tay"),
+            ThemeColor::Red,
+        ),
+    }
+}
+
+/// What the Settings window shows that the monitors, the app, the hotkey registration and time change on their own. The
+/// tick re-renders the window only when this differs from the last render's.
+pub fn external_key(
+    store: &Store,
+    model: &SettingsModel,
+    failed: &BTreeSet<&'static str>,
+    now: SystemTime,
+) -> ExternalKey {
     let lines = Service::ALL
         .into_iter()
         .map(|s| (store.connection(s).clone(), store.accounts.get(&s).cloned()))
         .collect();
-    (lines, failed.clone())
+    let chrome = (
+        store.chrome_auto_allow,
+        store.chrome_last.clone(),
+        store.chrome_no_permission,
+        model.just_opened(now),
+    );
+    (lines, failed.clone(), chrome)
 }

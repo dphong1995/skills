@@ -22,6 +22,7 @@ Lần `--update` đầu tiên sau khi nâng cấp từ bộ cài cũ chưa có f
 | `vietnamese` | khối quy tắc `language` + hook `reply-language` + `language: "vietnamese"` | `~/.claude/hooks/`, `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | không |
 | `compact` | mod `main-context-compact` + `CLAUDE_CODE_PLUGIN_DIRS` | `~/.claude/mods/`, `~/.claude/settings.json` | không |
 | `org-skills` | `skillOverrides` tắt các skill org không dùng cho code | `~/.claude/settings.json` | không |
+| `chrome-devtools` | MCP `chrome-devtools` ở scope user (`mcp/chrome-devtools.json`, qua `claude mcp add-json`) + hook `chrome-no-focus` + khối quy tắc `chrome-devtools`; Claude điều khiển được Chrome đang đăng nhập của bạn (xem mục "Chrome DevTools MCP") | `~/.claude.json` (do `claude` CLI ghi), `~/.claude/hooks/`, `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | không |
 | `cmux` | settings của cmux (`cmux/install.sh`) | `~/.config/cmux/`, `~/Library/Application Support/com.cmuxterm.app/` | không |
 | `hud` | OMC HUD (`hud/install.sh`) | `~/.claude/hud/`, `~/.claude/settings.json` | không |
 | `widget` | widget ClaudeSessions: cài bản release ghim trong `claude-sessions/release.lock` sau khi kiểm (SHA-256, `codesign`, bundle id) rồi thay app đang chạy; chưa có `release.lock` thì bỏ qua widget, báo `widget: no release pinned` (cần macOS) | `~/Applications/ClaudeSessions.app` | không |
@@ -30,7 +31,7 @@ Cờ dòng lệnh (lỗi cách dùng thoát với mã 2 và không cài gì):
 
 - `bash install.sh --list`: in các mục rồi thoát.
 - `bash install.sh --only a,b`: cài đúng các mục này (cộng vào lựa chọn đã nhớ).
-- `bash install.sh --all`: cài cả 8 mục.
+- `bash install.sh --all`: cài cả 9 mục.
 - `bash install.sh --update`: cài lại lựa chọn đã nhớ.
 
 Lựa chọn được nhớ trong `~/.claude/.skills-repo-selection` (mỗi dòng một tên mục). Bỏ tick một mục ở lần
@@ -44,6 +45,22 @@ File cùng tên đang có sẵn sẽ được **chuyển vào `~/.claude/backups
 trước khi ghi đè, không bị xoá. Skill/agent khác không nằm trong repo này thì không bị đụng tới.
 
 Khởi động lại Claude Code sau khi cài.
+
+### Chrome DevTools MCP
+
+Mục `chrome-devtools` không được tick sẵn: server chạy với `--autoConnect`, tức Claude điều khiển chính Chrome đang
+chạy của bạn, với mọi phiên đăng nhập trong đó. Chỉ cài khi bạn chấp nhận điều này.
+
+- Trên máy mới còn một bước làm tay: mở `chrome://inspect/#remote-debugging` trong Chrome và bật remote debugging.
+- Installer không tự sửa `~/.claude.json`, mà gọi `claude mcp`. Entry đã giống thì giữ nguyên; khác thì lưu entry cũ vào
+  `~/.claude/backups/skills-install-<timestamp>/chrome-devtools-mcp.json` rồi thay (thêm lỗi thì đặt lại entry cũ).
+  Không có `claude` trên PATH thì phần MCP nằm ở mục `Skipped:` kèm lệnh để chạy tay, các phần còn lại vẫn được cài.
+  `claude mcp` không theo `CLAUDE_HOME` (installer cảnh báo).
+- Nếu `~/.claude/CLAUDE.md` đã có mục `## Chrome DevTools MCP` viết tay giống hệt khối quy tắc thì bản viết tay được gỡ
+  để quy tắc không lặp hai lần; khác nội dung thì giữ lại và cảnh báo.
+- Gỡ: `claude mcp remove -s user chrome-devtools`; xoá `~/.claude/hooks/chrome-no-focus.mjs`, nhóm hook của nó trong
+  `~/.claude/settings.json` và khối `<!-- skills-repo: chrome-devtools -->` trong `~/.claude/CLAUDE.md`; rồi bỏ dòng
+  `chrome-devtools` trong `~/.claude/.skills-repo-selection` để `--update` không cài lại.
 
 Cập nhật:
 
@@ -87,6 +104,9 @@ code về. Sửa quy tắc trong repo (`claude-md/`) chứ không sửa trong CL
 - `language.md` (mục `vietnamese`): mọi tin nhắn cho người dùng viết bằng tiếng Việt (cả dòng báo tiến độ, tin nhắn
   sau compact, khi chuyển tiếp tài liệu tiếng Anh); tiếng Anh chỉ ở memory, commit, prompt cho
   subagent, nội dung cho Jira/PR.
+- `chrome-devtools.md` (mục `chrome-devtools`): Chrome DevTools MCP là công cụ trình duyệt duy nhất; mở trang ở nền
+  (`background: true`), không `bringToFront`, xong thì đóng tab; file snapshot/screenshot để trong `plans/` đã gitignore
+  của repo rồi xoá.
 - `subagent-models.md` (mục `subagent`): subagent thực thi (executor, test-engineer, debugger, code-simplifier, writer,
   git-master, general-purpose làm việc) luôn chạy `model: "sonnet"`; subagent chỉ review (red-team,
   code-reviewer của cook, critic, architect, verifier, security-reviewer) chạy `model: "opus"`, kể cả
@@ -113,6 +133,10 @@ nguyên, file cũ được sao lưu trước. Chạy lại `install.sh` không t
   bằng `/hooks` hoặc xoá nhóm hook đó trong `~/.claude/settings.json`, và phải xoá luôn khỏi
   `settings/subagent.json` của repo, vì `install.sh` chỉ thêm nhóm hook chứ không bao giờ xoá, nên chạy
   lại sẽ thêm nó trở lại. Test: `node --test 'hooks/tests/*.test.mjs'` (dạng thư mục lỗi trên Node 24).
+- Mục `chrome-devtools` (`settings/chrome-devtools.json`), hook `PreToolUse` (matcher `new_page` và `select_page` của MCP
+  `chrome-devtools`) chạy `hooks/chrome-no-focus.mjs`: ép `new_page` mở ở nền (`background: true`) và `select_page`
+  không kéo tab lên trước (`bringToFront: false`), để Chrome không giành focus. Tắt bằng `/hooks` hoặc xoá nhóm hook đó
+  trong `~/.claude/settings.json`, và phải xoá luôn khỏi `settings/chrome-devtools.json` của repo.
 - Mục `org-skills` (`settings/org-skills.json`), `"skillOverrides"`: tắt 38 skill `anthropic-skills:*` của org không dùng cho code (marketing, sales,
   RFP, regulatory, ...), vì danh sách skill được nhét vào context của mọi agent; danh sách rút từ khoảng
   30k xuống khoảng 21k ký tự, tức khoảng 2,3k token mỗi lượt gọi.
@@ -166,15 +190,17 @@ skills/
 
 agents/               19 subagent definition mà cook/ck-plan gọi tới; tất cả đều chặn tool `Artifact` (`disallowedTools`)
 
-hooks/                reply-language.mjs (Stop), subagent-context-guard.mjs (PostToolUse), guard-commit-tree.mjs (PreToolUse) và `tests/` của hook
+hooks/                reply-language.mjs (Stop), subagent-context-guard.mjs (PostToolUse), guard-commit-tree.mjs (PreToolUse), chrome-no-focus.mjs (PreToolUse) và `tests/` của hook
                       (xem mục Settings và hook bên trên)
 
 mods/                 main-context-compact: mod tự compact context của main thread (xem mục Settings và hook)
 
 claude-md/            Khối quy tắc luôn bật, install.sh giữ trong ~/.claude/CLAUDE.md (xem mục bên trên)
 
-settings/             5 mảnh settings, mỗi mục một file: skills.json, subagent.json, vietnamese.json,
-                      compact.json, org-skills.json (xem mục Settings và hook)
+settings/             6 mảnh settings, mỗi mục một file: skills.json, subagent.json, vietnamese.json,
+                      compact.json, org-skills.json, chrome-devtools.json (xem mục Settings và hook)
+
+mcp/                  Entry MCP mà install.sh đăng ký qua `claude mcp`: chrome-devtools.json
 
 cmux/                 Settings của cmux (mục `cmux` của install.sh, xem mục cmux bên dưới)
 
@@ -430,3 +456,54 @@ cd ~/.claude/skills-repo
 rsync -a --exclude .build ~/.claude/tools/claude-sessions/ claude-sessions/
 git add claude-sessions && git commit -m "..." && git push
 ```
+
+### Tự nhấn Allow cho Chrome
+
+Chrome hỏi `Allow remote debugging?` cho mỗi kết nối mới của `chrome-devtools-mcp` (cách cài server:
+[Chrome DevTools MCP](#chrome-devtools-mcp)). Widget có thể nhấn `Allow` thay bạn: chuột phải → `Cài đặt…` → nhóm
+`CHROME` → `Tự nhấn Allow cho Claude`. Mặc định tắt; khi tắt, widget không gọi Accessibility và không mở thread nào
+cho việc này.
+
+**Bật lên nghĩa là bỏ chốt chặn cuối của Chrome**: mọi phiên Claude mà widget biết đều vào được Chrome đang đăng nhập
+của bạn mà không hỏi, kể cả một `chrome-devtools-mcp` do Claude tự chạy trong tool Bash. Mọi thứ tool Bash của Claude
+khởi chạy dưới tên `chrome-devtools-mcp` đều được tính là của Claude, kể cả mã bên thứ ba (ví dụ một npm script).
+
+Hành vi khi bật:
+
+- Một phiên Claude mở kết nối mới, và mọi kết nối đang mở tới cổng debug đều là của Claude, thì widget đợi hộp thoại
+  (chờ sẵn 3 giây), chờ 600 ms, kiểm lại chủ kết nối rồi nhấn `Allow` (tối đa 3 lần). Nếu Chrome bị kéo lên trước thì
+  app bạn đang dùng được đưa trở lại, trừ khi Chrome đã ở trước khoảng 2 giây trở lên.
+- Cửa sổ Chrome đang ở Space khác (ví dụ bạn đã quay về app toàn màn hình) thì widget chưa thấy hộp thoại: trong tối đa
+  60 giây, khi kết nối còn mở, widget vẫn xem lại và nhấn ngay khi thấy (lúc này không đổi app đang ở trước). Thanh báo
+  tự động hoá cũng được tìm lại như vậy.
+- Thẻ của đúng phiên đó hiện `· ✓ đã vào Chrome` trong 5 giây. Dòng dưới công tắc ghi lần gần nhất: giờ và tên phiên,
+  hoặc vì sao không nhấn.
+- Widget cũng đóng (nút ×) thanh `Chrome is being controlled by automated test software`, theo cùng quy tắc chủ kết
+  nối. Đóng rồi thì trong Chrome không còn dấu hiệu nào cho biết Claude đang điều khiển.
+
+Khi nào widget không nhấn (bạn tự quyết trên hộp thoại):
+
+- Có kết nối không phải của Claude tới cổng debug (công cụ khác, IDE, script của bạn). Hộp thoại đã bị coi là lạ thì
+  không được nhấn nữa, kể cả khi kết nối lạ đã đóng. Mọi hộp thoại đang mở lúc đó hoặc hiện ra trong 3 giây sau cũng
+  được để bạn quyết.
+- Hộp thoại vẫn không đóng sau 3 lần nhấn: widget không nhấn hộp đó nữa; hộp thoại khác vẫn được nhấn.
+- `chrome-devtools-mcp` không thuộc phiên Claude nào mà widget biết.
+- Chưa cấp quyền điều khiển máy (Accessibility).
+- Chrome không dùng giao diện tiếng Anh (widget nhận hộp thoại theo chữ tiếng Anh), hoặc không phải Google Chrome bản
+  thường.
+- Widget không chạy từ `~/Applications`, hoặc đang chạy với `CLAUDE_SESSIONS_ROOT`.
+
+**Quyền Accessibility**: bật công tắc thì macOS hỏi quyền; hoặc bấm `Mở System Settings` và bật `ClaudeSessions` trong
+Privacy & Security → `Device Control and Data Access` (macOS 27; bản trước gọi là `Accessibility`). Bản ký ad-hoc bị coi
+là app khác sau mỗi lần build, nên nếu build từ nguồn hãy chạy `signing.sh` một lần (tạo chứng chỉ tự ký trong Keychain
+đăng nhập, macOS có thể hỏi mật khẩu), rồi mới build bằng `build.sh` (hai lệnh bên dưới).
+Khi macOS hỏi có cho dùng khoá ký không, chọn `Allow`, đừng chọn `Always Allow`: đã `Always Allow` thì tiến trình nào
+của bạn cũng ký được một binary thừa hưởng quyền Accessibility. Bản macOS mới có thể ghi nút là `Allow Once`; nếu macOS
+hỏi về khoá này khi bạn không chạy `signing.sh` hay build, chọn `Deny`.
+
+```bash
+bash ~/.claude/skills-repo/claude-sessions/signing.sh
+bash ~/.claude/skills-repo/claude-sessions/build.sh
+```
+
+Bản cài từ dmg (`install.sh --only widget`) vẫn ký ad-hoc: sau mỗi lần cài lại phải cấp quyền lại.

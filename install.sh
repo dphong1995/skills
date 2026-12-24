@@ -9,18 +9,19 @@ BACKUP="$DEST/backups/skills-install-$(date +%Y%m%d-%H%M%S)"
 SELECTION="$DEST/.skills-repo-selection"
 
 # Item table (parallel arrays, bash 3.2: no associative arrays). DEFAULTS: 1 = ticked in the menu.
-ITEMS=(skills subagent vietnamese compact org-skills cmux hud widget)
+ITEMS=(skills subagent vietnamese compact org-skills chrome-devtools cmux hud widget)
 DESCS=(
   "4 skills + 19 agents + web-pages and worktrees rules + todo tools (add subagent when you use cook)"
   "subagent-models rule + context-guard hook (recommended with cook)"
   "language rule + reply-language hook + language=vietnamese"
   "main-context-compact mod"
   "skillOverrides that switch off org skills"
+  "Chrome DevTools MCP (lets Claude drive your logged-in Chrome) + no-focus hook + browser rule"
   "cmux settings (cmux/install.sh)"
   "OMC HUD (hud/install.sh)"
   "ClaudeSessions widget (installs the release pinned in claude-sessions/release.lock after verifying it; needs macOS)"
 )
-DEFAULTS=(1 0 0 0 0 0 0 0)
+DEFAULTS=(1 0 0 0 0 0 0 0 0)
 COUNT=${#ITEMS[@]}
 
 # Whether these files existed before this run: only those are worth a backup.
@@ -179,6 +180,122 @@ install_compact() {
 
 install_org_skills() {
   merge_settings org-skills
+}
+
+# A hand-written copy of a rule block (an unmarked section with the same heading) would leave the rule there twice:
+# an identical one is removed before write_block adds the marked block, any other text stays with a warning.
+drop_unmarked_section() {  # $1 = block name (claude-md/<name>.md, its first line is the heading)
+  local block="$SRC/claude-md/$1.md" target="$DEST/CLAUDE.md" heading out rc=0
+  [ -f "$target" ] || return 0
+  IFS= read -r heading < "$block"
+  out="$(mktemp)"
+  # Exit status: 1 = a copy was removed, 2 = a different section was kept, 3 = both.
+  awk -v h="$heading" -v f="$block" '
+    function trimmed(s) { sub(/\n+$/, "", s); return s }
+    function flush() {
+      if (!insec) return
+      if (trimmed(sec) == want) removed = 1
+      else { kept = kept sec; differs = 1 }
+      insec = 0; sec = ""
+    }
+    BEGIN { while ((getline line < f) > 0) want = want line "\n"; want = trimmed(want) }
+    insec && /^(##? |<!--)/ { flush() }
+    /^<!-- skills-repo: / { marked = 1 }
+    !marked && $0 == h { flush(); insec = 1 }
+    /^<!-- \/skills-repo: / { marked = 0 }
+    insec { sec = sec $0 "\n"; next }
+    { kept = kept $0 "\n" }
+    END {
+      flush()
+      if (removed) kept = trimmed(kept) "\n"
+      printf "%s", kept
+      exit removed + 2 * differs
+    }' "$target" > "$out" || rc=$?
+  case "$rc" in
+    1|3)
+      backup_once "$HAD_CLAUDE_MD" "$target"
+      cat "$out" > "$target"
+      echo "  removed the unmarked copy of \"$heading\" from CLAUDE.md"
+      ;;
+  esac
+  case "$rc" in
+    2|3) echo "  warning: $target has its own \"$heading\" section with other text; it stays, check for a double rule" >&2 ;;
+  esac
+  rm -f "$out"
+}
+
+skip_chrome_mcp() {  # $1 = reason
+  echo "  mcp    chrome-devtools skipped: $1"
+  SUMMARY_SKIPPED="$SUMMARY_SKIPPED  chrome-devtools: $1"$'\n'
+}
+
+# The user-scope MCP entry. ~/.claude.json is only read here: running sessions rewrite it, so writes go through
+# the claude CLI.
+install_chrome_mcp() {
+  local want config state old=""
+  want="$(cat "$SRC/mcp/chrome-devtools.json")"
+  local add="claude mcp add-json -s user chrome-devtools"
+  local manual="$add '$(tr -d '\n' < "$SRC/mcp/chrome-devtools.json")'"
+  config="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+  if [ -n "${CLAUDE_HOME:-}" ] && [ "$CLAUDE_HOME" != "$HOME/.claude" ]; then
+    echo "  warning: claude mcp writes to $config, not to CLAUDE_HOME ($CLAUDE_HOME)" >&2
+  fi
+  if ! command -v node >/dev/null 2>&1; then
+    skip_chrome_mcp "node not found; run: $manual"
+    return 0
+  fi
+  # Line 1: none, same or differs. Line 2: the current entry.
+  if ! state="$(node - "$config" "$SRC/mcp/chrome-devtools.json" 2>/dev/null <<'EOF'
+const fs = require('fs');
+const { isDeepStrictEqual } = require('util');
+const [config, fragment] = process.argv.slice(2);
+const cur = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')).mcpServers?.['chrome-devtools'] : undefined;
+const norm = (e) => ({ type: 'stdio', env: {}, ...e });
+const want = JSON.parse(fs.readFileSync(fragment, 'utf8'));
+if (!cur) console.log('none');
+else console.log((isDeepStrictEqual(norm(cur), norm(want)) ? 'same' : 'differs') + '\n' + JSON.stringify(cur));
+EOF
+  )"; then
+    skip_chrome_mcp "cannot read $config; run: $manual"
+    return 0
+  fi
+  case "$state" in
+    same*) echo "  mcp    chrome-devtools already set"; return 0 ;;
+    differs*) old="${state#*$'\n'}" ;;
+  esac
+  if [ "${SKILLS_INSTALL_DRY_EXTERNAL:-}" = "1" ]; then
+    echo "  would run: $manual"
+    return 0
+  fi
+  if ! command -v claude >/dev/null 2>&1; then
+    skip_chrome_mcp "claude not found; run: $manual"
+    return 0
+  fi
+  if [ -n "$old" ]; then
+    mkdir -p "$BACKUP"
+    (umask 077; printf '%s\n' "$old" > "$BACKUP/chrome-devtools-mcp.json")
+    if ! claude mcp remove -s user chrome-devtools </dev/null; then
+      skip_chrome_mcp "cannot remove the old entry; run: claude mcp remove -s user chrome-devtools, then $manual"
+      return 0
+    fi
+  fi
+  if $add "$want" </dev/null; then
+    echo "  mcp    chrome-devtools (user scope)"
+    return 0
+  fi
+  if [ -n "$old" ] && ! $add "$old" </dev/null; then
+    echo "  warning: the old chrome-devtools entry was not restored; it is in $BACKUP/chrome-devtools-mcp.json" >&2
+  fi
+  skip_chrome_mcp "claude mcp add-json failed; run: $manual"
+}
+
+install_chrome_devtools() {
+  install_hook chrome-no-focus.mjs
+  drop_unmarked_section chrome-devtools
+  write_block chrome-devtools
+  merge_settings chrome-devtools
+  install_chrome_mcp
+  echo "  manual step on a new machine: open chrome://inspect/#remote-debugging in Chrome and turn remote debugging on"
 }
 
 run_external() {  # $1 = command to run (relative to the repo root)
@@ -383,7 +500,7 @@ print_list() {
   for ((i = 0; i < COUNT; i++)); do
     mark=""
     if [ "${DEFAULTS[$i]}" = "1" ]; then mark="  [default]"; fi
-    printf '%-11s %s%s\n' "${ITEMS[$i]}" "${DESCS[$i]}" "$mark"
+    printf '%-15s %s%s\n' "${ITEMS[$i]}" "${DESCS[$i]}" "$mark"
   done
 }
 
@@ -416,7 +533,7 @@ run_menu() {
     for ((i = 0; i < COUNT; i++)); do
       mark=" "
       if [ "${SEL[$i]}" = "1" ]; then mark="x"; fi
-      printf '  [%s] %d  %-11s %s\n' "$mark" "$((i + 1))" "${ITEMS[$i]}" "${DESCS[$i]}"
+      printf '  [%s] %d  %-15s %s\n' "$mark" "$((i + 1))" "${ITEMS[$i]}" "${DESCS[$i]}"
     done
     printf '> '
     if ! IFS= read -r line; then echo; exit 0; fi

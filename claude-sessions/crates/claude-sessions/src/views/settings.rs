@@ -6,8 +6,8 @@ use crate::hits::Target;
 use crate::hotkey::{Hotkeys, Which};
 use crate::settings::BG_OPACITIES;
 use crate::settings_model::{
-    CheckState, PROMPT_KEY, SITE_KEY, SettingsAction, SettingsModel, email_key, status_line,
-    token_key,
+    CheckState, PROMPT_KEY, SITE_KEY, SettingsAction, SettingsModel, chrome_line, email_key,
+    status_line, token_key,
 };
 use crate::theme;
 use claude_sessions_core::credentials::Service;
@@ -17,6 +17,7 @@ use claude_sessions_core::scene::{
 };
 use claude_sessions_core::store::Store;
 use std::collections::HashMap;
+use std::time::SystemTime;
 
 pub const WIDTH: f64 = 520.0;
 const PAD: f64 = 20.0;
@@ -38,6 +39,9 @@ pub struct SettingsView<'a> {
     pub store: &'a Store,
     pub hotkeys: &'a Hotkeys,
     pub measure: &'a dyn TextMeasure,
+    /// Local `HH:MM` of a time.
+    pub clock: &'a dyn Fn(SystemTime) -> String,
+    pub now: SystemTime,
     pub max_h: f64,
 }
 
@@ -227,6 +231,54 @@ fn hotkeys(v: &SettingsView) -> (Canvas, f64) {
         h += 6.0;
     }
     (c, h)
+}
+
+/// The switch that lets Claude into Chrome, and under it what it last did.
+fn chrome(v: &SettingsView) -> (Canvas, f64) {
+    let mut c = Canvas::default();
+    section_title(&mut c, "CHROME");
+    group(&mut c, TITLE_H, 2.0 * ROW_H);
+    let y = TITLE_H;
+    row_label(&mut c, y, "Tự nhấn Allow cho Claude", ThemeColor::Text);
+    let (sw, sh) = (44.0, 26.0);
+    c.switch(
+        Rect::new(GROUP_W - INNER - sw, y + (ROW_H - sh) / 2.0, sw, sh),
+        v.store.chrome_auto_allow,
+        act(SettingsAction::ToggleChromeAllow),
+    );
+    let y = y + ROW_H;
+    c.hairline(INNER, y, GROUP_W - 2.0 * INNER);
+    let mut status_w = GROUP_W - 2.0 * INNER;
+    if v.store.chrome_auto_allow && v.store.chrome_no_permission {
+        let (open, opened) = ("Mở System Settings", "Đã mở");
+        let w = views::button_w(v.measure, open).max(views::button_w(v.measure, opened));
+        let just_opened = v.model.just_opened(v.now);
+        button(
+            &mut c,
+            Rect::new(
+                GROUP_W - INNER - w,
+                y + (ROW_H - BUTTON_H) / 2.0,
+                w,
+                BUTTON_H,
+            ),
+            if just_opened { opened } else { open },
+            ThemeColor::Fill,
+            ThemeColor::Text,
+            !just_opened,
+            act(SettingsAction::OpenAccessibility),
+        );
+        status_w -= w + 8.0;
+    }
+    let (status, color) = chrome_line(v.store, v.clock);
+    c.text(
+        Rect::new(INNER, y + (ROW_H - 14.0) / 2.0, status_w, 14.0),
+        &status,
+        theme::META_FONT,
+        theme::solid(color),
+        1,
+        Align::Left,
+    );
+    (c, TITLE_H + 2.0 * ROW_H)
 }
 
 fn prompt(v: &SettingsView) -> (Canvas, f64) {
@@ -497,6 +549,7 @@ pub fn build(v: &SettingsView) -> Built {
     let sections = [
         ("settings-appearance", appearance(v)),
         ("settings-hotkeys", hotkeys(v)),
+        ("settings-chrome", chrome(v)),
         ("settings-prompt", prompt(v)),
         ("settings-connect", connect_title()),
         ("settings-jira", service(v, Service::Jira)),

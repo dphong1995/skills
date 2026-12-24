@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::bundle::sign_args;
+
 const TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
 const ENTITLEMENTS: &str = "crates/claude-sessions/resources/ClaudeSessions.entitlements";
 
@@ -161,8 +163,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .current_dir(root))?;
 
     sh(Command::new("codesign")
-        .args(["--force", "--deep", "-s", "-", "--entitlements"])
-        .arg(entitlements(root))
+        .args(sign_args(root, "-"))
         .arg(&app))?;
     build_dmg(root)?;
     println!("{}", dist.join("ClaudeSessions.dmg").display());

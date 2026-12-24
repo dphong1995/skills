@@ -11,7 +11,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const legacy = JSON.parse(readFileSync(join(root, 'tests/fixtures/settings-legacy.json'), 'utf8'));
 const skillsFragment = JSON.parse(readFileSync(join(root, 'settings/skills.json'), 'utf8'));
 const guard = skillsFragment.hooks.PreToolUse[0];
-const ITEMS = ['skills', 'subagent', 'vietnamese', 'compact', 'org-skills', 'cmux', 'hud', 'widget'];
+const chromeGroup = JSON.parse(readFileSync(join(root, 'settings/chrome-devtools.json'), 'utf8')).hooks.PreToolUse[0];
+const chromeEntry = JSON.parse(readFileSync(join(root, 'mcp/chrome-devtools.json'), 'utf8'));
+const chromeBlock = readFileSync(join(root, 'claude-md/chrome-devtools.md'), 'utf8');
+const ITEMS = ['skills', 'subagent', 'vietnamese', 'compact', 'org-skills', 'chrome-devtools', 'cmux', 'hud', 'widget'];
 
 function run(args, { home } = {}) {
   home ??= mkdtempSync(join(tmpdir(), 'skills-install-'));
@@ -93,7 +96,7 @@ test('all', () => {
   assert.equal(code, 0);
   for (const n of ['cmux', 'hud']) assert.match(stdout, new RegExp(`would run: .*${n}`), n);
   assert.match(stdout, /widget skipped: no release pinned/);
-  assert.deepEqual(settings(home), { ...legacy, hooks: { ...legacy.hooks, PreToolUse: [guard] } });
+  assert.deepEqual(settings(home), { ...legacy, hooks: { ...legacy.hooks, PreToolUse: [guard, chromeGroup] } });
 });
 
 test('rerun does not duplicate', () => {
@@ -168,6 +171,165 @@ test('list', () => {
   const names = stdout.trim().split('\n').map((l) => l.split(/\s+/)[0]);
   assert.deepEqual(names, ITEMS);
   assert.deepEqual(readdirSync(home), []);
+});
+
+// ---- chrome-devtools: MCP entry through a fake `claude`, rule block ----
+// PATH holds only these and the fake, so no test can reach the real CLI.
+const CHROME_TOOLS = ['awk', 'basename', 'bash', 'cat', 'cp', 'date', 'dirname', 'grep', 'mkdir', 'mktemp', 'mv', 'rm', 'tr'];
+const marked = `<!-- skills-repo: chrome-devtools -->\n${chromeBlock}<!-- /skills-repo: chrome-devtools -->\n`;
+
+function chromeEnv({ entry, fake = true, fail = '' } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'skills-chrome-'));
+  const bin = join(dir, 'bin');
+  const user = join(dir, 'home');
+  const home = join(user, '.claude');
+  mkdirSync(bin);
+  mkdirSync(home, { recursive: true });
+  for (const t of CHROME_TOOLS) symlinkSync([...SYSTEM_PATH.map((d) => join(d, t))].find((p) => existsSync(p)), join(bin, t));
+  symlinkSync(process.execPath, join(bin, 'node'));
+  const log = join(dir, 'calls.log');
+  if (fake) {
+    // One line per argument, `--` between calls. TEST_FAIL is a shell pattern over all arguments.
+    writeFileSync(join(bin, 'claude'), `#!/bin/bash\nprintf '%s\\n' "$@" -- >> "${log}"\ncase "$*" in ${fail || "''"}) exit 1 ;; esac\n`);
+    chmodSync(join(bin, 'claude'), 0o755);
+  }
+  const config = join(user, '.claude.json');
+  if (entry) writeFileSync(config, JSON.stringify({ mcpServers: { 'chrome-devtools': entry } }));
+  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').split('--\n').filter(Boolean).map((c) => c.slice(0, -1).split('\n')) : []);
+  const install = (extra = {}) => {
+    const r = spawnSync('/bin/bash', [join(root, 'install.sh'), '--only', 'chrome-devtools'], {
+      env: { PATH: bin, HOME: user, ...extra }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  return { home, config, calls, install };
+}
+// The json argument of add-json is multi-line: everything after the name.
+const added = (call) => {
+  assert.deepEqual(call.slice(0, 5), ['mcp', 'add-json', '-s', 'user', 'chrome-devtools']);
+  return JSON.parse(call.slice(5).join('\n'));
+};
+const REMOVE = ['mcp', 'remove', '-s', 'user', 'chrome-devtools'];
+const backupFile = (home, name) => {
+  const dir = join(home, 'backups');
+  const hit = existsSync(dir) && readdirSync(dir).map((d) => join(dir, d, name)).find((p) => existsSync(p));
+  return hit ? readFileSync(hit, 'utf8') : null;
+};
+
+test('only chrome-devtools', () => {
+  const env = chromeEnv();
+  const r = env.install();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(ls(env.home), ['.skills-repo-selection', 'CLAUDE.md', 'hooks', 'settings.json']);
+  assert.deepEqual(readdirSync(join(env.home, 'hooks')), ['chrome-no-focus.mjs']);
+  assert.deepEqual(settings(env.home), { hooks: { PreToolUse: [chromeGroup] } });
+  assert.equal(claudeMd(env.home), marked);
+  assert.match(r.stdout, /chrome:\/\/inspect\/#remote-debugging/);
+  assert.ok(!/warning/.test(r.stderr), r.stderr);
+});
+
+test('chrome-devtools: no entry adds it once', () => {
+  const env = chromeEnv();
+  assert.equal(env.install().code, 0);
+  assert.equal(env.calls().length, 1);
+  assert.deepEqual(added(env.calls()[0]), chromeEntry);
+  assert.ok(!existsSync(env.config), 'the installer never writes .claude.json itself');
+});
+
+test('chrome-devtools: an equal entry is left alone, a second run duplicates nothing', () => {
+  const env = chromeEnv({ entry: chromeEntry });
+  const before = readFileSync(env.config, 'utf8');
+  for (let i = 0; i < 2; i++) assert.equal(env.install().code, 0);
+  assert.deepEqual(env.calls(), []);
+  assert.equal(readFileSync(env.config, 'utf8'), before);
+  assert.equal(claudeMd(env.home), marked);
+  assert.equal(settings(env.home).hooks.PreToolUse.length, 1);
+});
+
+test('chrome-devtools: a different entry is backed up, then replaced', () => {
+  const old = { type: 'stdio', command: 'npx', args: ['chrome-devtools-mcp@1'], env: {} };
+  const env = chromeEnv({ entry: old });
+  const r = env.install();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(env.calls()[0], REMOVE);
+  assert.equal(env.calls().length, 2);
+  assert.deepEqual(added(env.calls()[1]), chromeEntry);
+  assert.deepEqual(JSON.parse(backupFile(env.home, 'chrome-devtools-mcp.json')), old);
+});
+
+test('chrome-devtools: a failed replace puts the old entry back', () => {
+  const old = { type: 'stdio', command: 'old-server', args: [], env: {} };
+  const env = chromeEnv({ entry: old, fail: '*autoConnect*' });
+  const r = env.install();
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(env.calls().length, 3);
+  assert.deepEqual(added(env.calls()[2]), old);
+  assert.match(r.stdout, /Skipped:\n\s+chrome-devtools: .*add-json/);
+  assert.ok(existsSync(join(env.home, 'hooks/chrome-no-focus.mjs')));
+});
+
+test('chrome-devtools: a failing add does not abort the run', () => {
+  const env = chromeEnv({ fail: '*' });
+  const r = env.install();
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Skipped:\n\s+chrome-devtools: .*add-json/);
+  assert.match(r.stdout, /Installed into/);
+});
+
+test('chrome-devtools: without claude the rest is installed and the command is listed', () => {
+  const env = chromeEnv({ fake: false });
+  const r = env.install();
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Skipped:\n\s+chrome-devtools: .*claude mcp add-json -s user chrome-devtools '\{.*--autoConnect.*\}'/);
+  assert.ok(existsSync(join(env.home, 'hooks/chrome-no-focus.mjs')));
+  assert.equal(claudeMd(env.home), marked);
+});
+
+test('chrome-devtools: an unreadable .claude.json is not touched', () => {
+  const env = chromeEnv();
+  writeFileSync(env.config, '{ broken');
+  const r = env.install();
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(env.calls(), []);
+  assert.match(r.stdout, /Skipped:\n\s+chrome-devtools: cannot read/);
+});
+
+test('chrome-devtools: dry run calls nothing', () => {
+  const env = chromeEnv();
+  const r = env.install({ SKILLS_INSTALL_DRY_EXTERNAL: '1' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /would run: claude mcp add-json -s user chrome-devtools/);
+  assert.deepEqual(env.calls(), []);
+});
+
+test('chrome-devtools: another CLAUDE_HOME warns that claude mcp ignores it', () => {
+  const env = chromeEnv();
+  const r = env.install({ CLAUDE_HOME: join(env.home, 'other') });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /warning: .*not to CLAUDE_HOME/);
+});
+
+test('chrome-devtools: an equal unmarked rule section is replaced by the block', () => {
+  for (const [before, rest] of [
+    [`# Mine\n\n${chromeBlock}\n## Next\n- kept\n`, '# Mine\n\n## Next\n- kept\n'],
+    [`# Mine\n\n${chromeBlock}`, '# Mine\n'],
+  ]) {
+    const env = chromeEnv({ entry: chromeEntry });
+    writeFileSync(join(env.home, 'CLAUDE.md'), before);
+    for (let i = 0; i < 2; i++) assert.equal(env.install().code, 0);
+    assert.equal(claudeMd(env.home), `${rest}\n${marked}`);
+    assert.equal(backupFile(env.home, 'CLAUDE.md'), before);
+  }
+});
+
+test('chrome-devtools: an unmarked rule section with other text stays, with a warning', () => {
+  const env = chromeEnv({ entry: chromeEntry });
+  const before = `${chromeBlock}- my own extra line\n`;
+  writeFileSync(join(env.home, 'CLAUDE.md'), before);
+  const r = env.install();
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /warning: .*## Chrome DevTools MCP/);
+  assert.equal(claudeMd(env.home), `${before}\n${marked}`);
 });
 
 // ---- widget: pinned, verified release dmg ----

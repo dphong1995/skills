@@ -419,7 +419,12 @@ fn settle_rss(prev: Option<u64>, new: u64) -> u64 {
 }
 
 /// True when `p` is `own` or its ppid chain (within the scan) reaches `own`.
-fn reaches(p: &RawProc, own: i32, by_pid: &HashMap<i32, &RawProc>, limit: usize) -> bool {
+pub(crate) fn reaches(
+    p: &RawProc,
+    own: i32,
+    by_pid: &HashMap<i32, &RawProc>,
+    limit: usize,
+) -> bool {
     let mut cur = p;
     for _ in 0..=limit {
         if cur.pid == own || cur.ppid == own {

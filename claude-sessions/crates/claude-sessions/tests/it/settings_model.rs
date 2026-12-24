@@ -1,12 +1,15 @@
 //! The Settings window's model: what each action changes and asks for.
 
 use claude_sessions::hotkey::Which;
-use claude_sessions::settings::BG_OPACITIES;
+use claude_sessions::settings::{self, BG_OPACITIES};
 use claude_sessions::settings_model::*;
+use claude_sessions_core::chrome_allow::{LastKind, LastPress};
 use claude_sessions_core::credentials::Service::{Bitbucket, Jira};
+use claude_sessions_core::kv::{KeyValueStore, MemoryStore};
 use claude_sessions_core::pull_requests::DEFAULT_PROMPT;
 use claude_sessions_core::scene::{DrawCmd, ThemeColor};
 use claude_sessions_core::store::{ConnectionLine, Paths, Store, StoreOptions};
+use std::time::{Duration, SystemTime};
 
 fn store(dir: &std::path::Path) -> Store {
     Store::new(
@@ -34,20 +37,40 @@ fn learn(store: &mut Store, host: &str) {
 #[test]
 fn opacity_and_mute_apply_at_once_and_persist() {
     let (_d, mut s, mut m) = setup();
-    let e = apply(&mut m, &mut s, SettingsAction::SetOpacity(BG_OPACITIES[3]));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::SetOpacity(BG_OPACITIES[3]),
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::Persist]);
     assert_eq!(s.bg_opacity, BG_OPACITIES[3]);
-    let e = apply(&mut m, &mut s, SettingsAction::ToggleMute);
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::ToggleMute,
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::Persist]);
     assert!(s.muted);
-    apply(&mut m, &mut s, SettingsAction::ToggleMute);
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::ToggleMute,
+        SystemTime::now(),
+    );
     assert!(!s.muted);
 }
 
 #[test]
 fn pick_hotkey_asks_for_the_popup() {
     let (_d, mut s, mut m) = setup();
-    let e = apply(&mut m, &mut s, SettingsAction::PickHotkey(Which::Next));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PickHotkey(Which::Next),
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::PopupHotkey(Which::Next)]);
 }
 
@@ -58,11 +81,27 @@ fn prompt_commit_falls_back_to_default_when_empty() {
         &mut m,
         &mut s,
         SettingsAction::PromptChanged("  mine  ".into()),
+        SystemTime::now(),
     );
-    let e = apply(&mut m, &mut s, SettingsAction::PromptCommit);
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptCommit,
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::SetPrompt("mine".into())]);
-    apply(&mut m, &mut s, SettingsAction::PromptChanged("  ".into()));
-    let e = apply(&mut m, &mut s, SettingsAction::PromptCommit);
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptChanged("  ".into()),
+        SystemTime::now(),
+    );
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptCommit,
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::SetPrompt(DEFAULT_PROMPT.into())]);
     assert_eq!(m.prompt, DEFAULT_PROMPT);
     assert_eq!(prompt_value("", "d"), "d");
@@ -71,8 +110,18 @@ fn prompt_commit_falls_back_to_default_when_empty() {
 #[test]
 fn prompt_reset_restores_the_default() {
     let (_d, mut s, mut m) = setup();
-    apply(&mut m, &mut s, SettingsAction::PromptChanged("mine".into()));
-    let e = apply(&mut m, &mut s, SettingsAction::PromptReset);
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptChanged("mine".into()),
+        SystemTime::now(),
+    );
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptReset,
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::SetPrompt(DEFAULT_PROMPT.into())]);
     assert_eq!(m.prompt, DEFAULT_PROMPT);
 }
@@ -114,8 +163,14 @@ fn check_accepts_a_pasted_url_with_a_path() {
         &mut m,
         &mut s,
         SettingsAction::SiteChanged("https://cong-ty.atlassian.net/jira/your-work".into()),
+        SystemTime::now(),
     );
-    let e = apply(&mut m, &mut s, SettingsAction::Check(Jira));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Jira),
+        SystemTime::now(),
+    );
     assert_eq!(
         e,
         vec![SettingsEffect::RunCheck {
@@ -134,8 +189,18 @@ fn check_refuses_a_site_that_hides_another_host_behind_a_path() {
         "a.b.com#.atlassian.net",
         "a b.atlassian.net",
     ] {
-        apply(&mut m, &mut s, SettingsAction::SiteChanged(typed.into()));
-        let e = apply(&mut m, &mut s, SettingsAction::Check(Jira));
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::SiteChanged(typed.into()),
+            SystemTime::now(),
+        );
+        let e = apply(
+            &mut m,
+            &mut s,
+            SettingsAction::Check(Jira),
+            SystemTime::now(),
+        );
         assert!(e.is_empty(), "{typed}");
         assert_eq!(
             m.jira.check,
@@ -152,8 +217,14 @@ fn site_commit_saves_only_an_atlassian_site() {
         &mut m,
         &mut s,
         SettingsAction::SiteChanged("evil.example.com".into()),
+        SystemTime::now(),
     );
-    let e = apply(&mut m, &mut s, SettingsAction::SiteCommit);
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::SiteCommit,
+        SystemTime::now(),
+    );
     assert!(e.is_empty());
     assert_eq!(s.jira_site, None);
     assert_eq!(m.site, "evil.example.com");
@@ -165,8 +236,17 @@ fn site_commit_saves_only_an_atlassian_site() {
         &mut m,
         &mut s,
         SettingsAction::SiteChanged("evil.com/.atlassian.net".into()),
+        SystemTime::now(),
     );
-    assert!(apply(&mut m, &mut s, SettingsAction::SiteCommit).is_empty());
+    assert!(
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::SiteCommit,
+            SystemTime::now()
+        )
+        .is_empty()
+    );
     assert_eq!(s.jira_site, None);
 }
 
@@ -174,13 +254,24 @@ fn site_commit_saves_only_an_atlassian_site() {
 fn site_commit_keeps_a_running_check() {
     let (_d, mut s, mut m) = setup();
     learn(&mut s, "a.atlassian.net");
-    apply(&mut m, &mut s, SettingsAction::Check(Jira));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Jira),
+        SystemTime::now(),
+    );
     apply(
         &mut m,
         &mut s,
         SettingsAction::SiteChanged("evil.com".into()),
+        SystemTime::now(),
     );
-    apply(&mut m, &mut s, SettingsAction::SiteCommit);
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::SiteCommit,
+        SystemTime::now(),
+    );
     assert_eq!(m.jira.check, CheckState::Checking);
 }
 
@@ -191,11 +282,15 @@ fn leaving_the_site_field_after_return_writes_once() {
         &mut m,
         &mut s,
         SettingsAction::SiteChanged("b.atlassian.net".into()),
+        SystemTime::now(),
     );
     let ret = submit_action(SITE_KEY).unwrap();
     let blur = submit_action(SITE_KEY).unwrap();
-    assert_eq!(apply(&mut m, &mut s, ret), vec![SettingsEffect::Persist]);
-    assert!(apply(&mut m, &mut s, blur).is_empty());
+    assert_eq!(
+        apply(&mut m, &mut s, ret, SystemTime::now()),
+        vec![SettingsEffect::Persist]
+    );
+    assert!(apply(&mut m, &mut s, blur, SystemTime::now()).is_empty());
 }
 
 #[test]
@@ -205,9 +300,15 @@ fn close_commits_the_typed_site_and_prompt() {
         &mut m,
         &mut s,
         SettingsAction::SiteChanged("b.atlassian.net".into()),
+        SystemTime::now(),
     );
-    apply(&mut m, &mut s, SettingsAction::PromptChanged("mine".into()));
-    let e = apply(&mut m, &mut s, SettingsAction::Close);
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptChanged("mine".into()),
+        SystemTime::now(),
+    );
+    let e = apply(&mut m, &mut s, SettingsAction::Close, SystemTime::now());
     assert_eq!(s.jira_site.as_deref(), Some("b.atlassian.net"));
     assert_eq!(
         e,
@@ -224,14 +325,37 @@ fn close_without_editing_the_prompt_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = store(dir.path());
     let mut m = SettingsModel::new(&s, "  stored with spaces \n", true);
-    let e = apply(&mut m, &mut s, SettingsAction::Close);
+    let e = apply(&mut m, &mut s, SettingsAction::Close, SystemTime::now());
     assert_eq!(e, vec![SettingsEffect::CloseWindow]);
     // A real edit is still saved, once.
-    apply(&mut m, &mut s, SettingsAction::PromptChanged("mine".into()));
-    let e = apply(&mut m, &mut s, SettingsAction::PromptCommit);
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptChanged("mine".into()),
+        SystemTime::now(),
+    );
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptCommit,
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::SetPrompt("mine".into())]);
-    assert!(apply(&mut m, &mut s, SettingsAction::PromptCommit).is_empty());
-    let e = apply(&mut m, &mut s, SettingsAction::PromptReset);
+    assert!(
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::PromptCommit,
+            SystemTime::now()
+        )
+        .is_empty()
+    );
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::PromptReset,
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::SetPrompt(DEFAULT_PROMPT.into())]);
 }
 
@@ -240,9 +364,30 @@ fn a_job_in_flight_before_the_window_opened_shows_and_blocks() {
     let (_d, mut s, mut m) = setup();
     m.resume(Bitbucket, Job::Save);
     assert_eq!(m.bitbucket.check, CheckState::Saving);
-    apply(&mut m, &mut s, SettingsAction::TokenEdited(Bitbucket, true));
-    assert!(apply(&mut m, &mut s, SettingsAction::Save(Bitbucket)).is_empty());
-    assert!(apply(&mut m, &mut s, SettingsAction::Check(Bitbucket)).is_empty());
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::TokenEdited(Bitbucket, true),
+        SystemTime::now(),
+    );
+    assert!(
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::Save(Bitbucket),
+            SystemTime::now()
+        )
+        .is_empty()
+    );
+    assert!(
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::Check(Bitbucket),
+            SystemTime::now()
+        )
+        .is_empty()
+    );
     assert_eq!(m.bitbucket.check, CheckState::Saving);
     m.resume(Bitbucket, Job::Check);
     assert_eq!(m.bitbucket.check, CheckState::Checking);
@@ -299,7 +444,10 @@ fn typing_actions_apply_without_effects() {
         (token_key(Jira, 0), "t"),
     ] {
         let a = changed_action(&key, text).unwrap();
-        assert!(apply(&mut m, &mut s, a).is_empty(), "{key}");
+        assert!(
+            apply(&mut m, &mut s, a, SystemTime::now()).is_empty(),
+            "{key}"
+        );
     }
     assert_eq!(m.prompt, "p");
     assert_eq!(m.site, "s");
@@ -312,13 +460,37 @@ fn site_commit_saves_the_typed_site() {
         &mut m,
         &mut s,
         SettingsAction::SiteChanged("https://b.atlassian.net/".into()),
+        SystemTime::now(),
     );
-    let e = apply(&mut m, &mut s, SettingsAction::SiteCommit);
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::SiteCommit,
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::Persist]);
     assert_eq!(s.jira_site.as_deref(), Some("b.atlassian.net"));
-    assert!(apply(&mut m, &mut s, SettingsAction::SiteCommit).is_empty());
-    apply(&mut m, &mut s, SettingsAction::SiteChanged("".into()));
-    let e = apply(&mut m, &mut s, SettingsAction::SiteCommit);
+    assert!(
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::SiteCommit,
+            SystemTime::now()
+        )
+        .is_empty()
+    );
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::SiteChanged("".into()),
+        SystemTime::now(),
+    );
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::SiteCommit,
+        SystemTime::now(),
+    );
     assert_eq!(e, vec![SettingsEffect::Persist]);
     assert_eq!(s.jira_site, None);
 }
@@ -327,7 +499,7 @@ fn site_commit_saves_the_typed_site() {
 fn close_without_typing_a_site_saves_no_site() {
     let (_d, mut s, mut m) = setup();
     learn(&mut s, "a.atlassian.net");
-    let e = apply(&mut m, &mut s, SettingsAction::Close);
+    let e = apply(&mut m, &mut s, SettingsAction::Close, SystemTime::now());
     assert_eq!(s.jira_site, None);
     assert!(!e.contains(&SettingsEffect::Persist));
     assert_eq!(e.last(), Some(&SettingsEffect::CloseWindow));
@@ -336,7 +508,12 @@ fn close_without_typing_a_site_saves_no_site() {
 #[test]
 fn check_with_an_empty_token_runs_on_the_saved_one() {
     let (_d, mut s, mut m) = setup();
-    let e = apply(&mut m, &mut s, SettingsAction::Check(Bitbucket));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Bitbucket),
+        SystemTime::now(),
+    );
     assert_eq!(m.bitbucket.check, CheckState::Checking);
     assert_eq!(
         e,
@@ -356,8 +533,14 @@ fn check_runs_jira_on_the_guess_or_the_typed_site() {
         &mut m,
         &mut s,
         SettingsAction::EmailChanged(Jira, " me@x ".into()),
+        SystemTime::now(),
     );
-    let e = apply(&mut m, &mut s, SettingsAction::Check(Jira));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Jira),
+        SystemTime::now(),
+    );
     assert_eq!(
         e,
         vec![SettingsEffect::RunCheck {
@@ -371,7 +554,12 @@ fn check_runs_jira_on_the_guess_or_the_typed_site() {
 #[test]
 fn check_without_a_jira_site_fails() {
     let (_d, mut s, mut m) = setup();
-    let e = apply(&mut m, &mut s, SettingsAction::Check(Jira));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Jira),
+        SystemTime::now(),
+    );
     assert!(e.is_empty());
     assert_eq!(
         m.jira.check,
@@ -386,27 +574,51 @@ fn check_refuses_a_non_atlassian_site() {
         &mut m,
         &mut s,
         SettingsAction::SiteChanged("evil.example.com".into()),
+        SystemTime::now(),
     );
-    let e = apply(&mut m, &mut s, SettingsAction::Check(Jira));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Jira),
+        SystemTime::now(),
+    );
     assert!(e.is_empty());
     assert_eq!(
         m.jira.check,
         CheckState::Failed("✗ Site phải có dạng <tên>.atlassian.net".into())
     );
-    apply(&mut m, &mut s, SettingsAction::TokenEdited(Jira, true));
-    assert!(apply(&mut m, &mut s, SettingsAction::Save(Jira)).is_empty());
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::TokenEdited(Jira, true),
+        SystemTime::now(),
+    );
+    assert!(
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::Save(Jira),
+            SystemTime::now()
+        )
+        .is_empty()
+    );
 }
 
 #[test]
 fn check_and_save_refuse_in_a_test_run() {
     let (_d, mut s, _) = setup();
     let mut m = SettingsModel::new(&s, DEFAULT_PROMPT, false);
-    apply(&mut m, &mut s, SettingsAction::TokenEdited(Bitbucket, true));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::TokenEdited(Bitbucket, true),
+        SystemTime::now(),
+    );
     for a in [
         SettingsAction::Check(Bitbucket),
         SettingsAction::Save(Bitbucket),
     ] {
-        assert!(apply(&mut m, &mut s, a).is_empty());
+        assert!(apply(&mut m, &mut s, a, SystemTime::now()).is_empty());
         assert_eq!(
             m.bitbucket.check,
             CheckState::Failed("✗ Bản chạy thử không dùng Keychain".into())
@@ -417,14 +629,29 @@ fn check_and_save_refuse_in_a_test_run() {
 #[test]
 fn save_without_a_typed_token_fails_without_work() {
     let (_d, mut s, mut m) = setup();
-    let e = apply(&mut m, &mut s, SettingsAction::Save(Bitbucket));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Save(Bitbucket),
+        SystemTime::now(),
+    );
     assert!(e.is_empty());
     assert_eq!(
         m.bitbucket.check,
         CheckState::Failed("✗ Nhập token mới để lưu".into())
     );
-    apply(&mut m, &mut s, SettingsAction::TokenEdited(Bitbucket, true));
-    let e = apply(&mut m, &mut s, SettingsAction::Save(Bitbucket));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::TokenEdited(Bitbucket, true),
+        SystemTime::now(),
+    );
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Save(Bitbucket),
+        SystemTime::now(),
+    );
     assert_eq!(m.bitbucket.check, CheckState::Saving);
     assert!(matches!(
         &e[..],
@@ -438,19 +665,55 @@ fn save_without_a_typed_token_fails_without_work() {
 #[test]
 fn a_busy_service_ignores_check_and_save() {
     let (_d, mut s, mut m) = setup();
-    apply(&mut m, &mut s, SettingsAction::Check(Bitbucket));
-    apply(&mut m, &mut s, SettingsAction::TokenEdited(Bitbucket, true));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Bitbucket),
+        SystemTime::now(),
+    );
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::TokenEdited(Bitbucket, true),
+        SystemTime::now(),
+    );
     assert_eq!(m.bitbucket.check, CheckState::Checking);
-    assert!(apply(&mut m, &mut s, SettingsAction::Check(Bitbucket)).is_empty());
-    assert!(apply(&mut m, &mut s, SettingsAction::Save(Bitbucket)).is_empty());
+    assert!(
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::Check(Bitbucket),
+            SystemTime::now()
+        )
+        .is_empty()
+    );
+    assert!(
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::Save(Bitbucket),
+            SystemTime::now()
+        )
+        .is_empty()
+    );
     assert_eq!(m.bitbucket.check, CheckState::Checking);
 }
 
 #[test]
 fn save_success_clears_the_token_field() {
     let (_d, mut s, mut m) = setup();
-    apply(&mut m, &mut s, SettingsAction::TokenEdited(Bitbucket, true));
-    apply(&mut m, &mut s, SettingsAction::Save(Bitbucket));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::TokenEdited(Bitbucket, true),
+        SystemTime::now(),
+    );
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Save(Bitbucket),
+        SystemTime::now(),
+    );
     m.done(Bitbucket, Job::Save, Ok("new@x".into()));
     let f = &m.bitbucket;
     assert_eq!(f.token_gen, 1);
@@ -463,7 +726,12 @@ fn save_success_clears_the_token_field() {
 #[test]
 fn check_success_names_the_account() {
     let (_d, mut s, mut m) = setup();
-    apply(&mut m, &mut s, SettingsAction::Check(Bitbucket));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Bitbucket),
+        SystemTime::now(),
+    );
     m.done(Bitbucket, Job::Check, Ok("bb@x".into()));
     assert_eq!(
         m.bitbucket.check,
@@ -475,7 +743,12 @@ fn check_success_names_the_account() {
 #[test]
 fn a_failure_shows_its_text() {
     let (_d, mut s, mut m) = setup();
-    apply(&mut m, &mut s, SettingsAction::Check(Bitbucket));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Bitbucket),
+        SystemTime::now(),
+    );
     m.done(Bitbucket, Job::Check, Err("✗ Lỗi HTTP 500".into()));
     assert_eq!(
         m.bitbucket.check,
@@ -487,24 +760,41 @@ fn a_failure_shows_its_text() {
 fn editing_a_field_clears_the_result() {
     let (_d, mut s, mut m) = setup();
     m.done(Jira, Job::Check, Err("x".into()));
-    apply(&mut m, &mut s, SettingsAction::SiteChanged("a".into()));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::SiteChanged("a".into()),
+        SystemTime::now(),
+    );
     assert_eq!(m.jira.check, CheckState::Idle);
     m.done(Bitbucket, Job::Check, Err("x".into()));
     apply(
         &mut m,
         &mut s,
         SettingsAction::EmailChanged(Bitbucket, "q".into()),
+        SystemTime::now(),
     );
     assert_eq!(m.bitbucket.check, CheckState::Idle);
     m.done(Bitbucket, Job::Check, Err("x".into()));
-    apply(&mut m, &mut s, SettingsAction::TokenEdited(Bitbucket, true));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::TokenEdited(Bitbucket, true),
+        SystemTime::now(),
+    );
     assert_eq!(m.bitbucket.check, CheckState::Idle);
     // A busy service keeps its state.
-    apply(&mut m, &mut s, SettingsAction::Check(Bitbucket));
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Check(Bitbucket),
+        SystemTime::now(),
+    );
     apply(
         &mut m,
         &mut s,
         SettingsAction::EmailChanged(Bitbucket, "z".into()),
+        SystemTime::now(),
     );
     assert_eq!(m.bitbucket.check, CheckState::Checking);
 }
@@ -573,23 +863,30 @@ fn field_keys_map_to_actions() {
 fn typed_token_stays_out_of_scene_model_and_debug() {
     use claude_sessions::hotkey::Hotkeys;
     use claude_sessions::views::settings::{SettingsView, build};
-    use claude_sessions_core::kv::MemoryStore;
 
     let (_d, mut s, mut m) = setup();
     learn(&mut s, "a.atlassian.net");
     let action = changed_action(&token_key(Jira, 0), "s3cr3t-tok").unwrap();
     assert_eq!(action, SettingsAction::TokenEdited(Jira, true));
     assert!(!format!("{action:?}").contains("s3cr3t"));
-    let mut effects = apply(&mut m, &mut s, action);
-    effects.extend(apply(&mut m, &mut s, SettingsAction::Save(Jira)));
+    let mut effects = apply(&mut m, &mut s, action, SystemTime::now());
+    effects.extend(apply(
+        &mut m,
+        &mut s,
+        SettingsAction::Save(Jira),
+        SystemTime::now(),
+    ));
     assert!(matches!(&effects[..], [SettingsEffect::RunSave { .. }]));
     assert!(!format!("{m:?}{effects:?}").contains("s3cr3t"));
     let hotkeys = Hotkeys::load(&MemoryStore::default());
+    let clock = |_: SystemTime| "11:02".to_string();
     let built = build(&SettingsView {
         model: &m,
         store: &s,
         hotkeys: &hotkeys,
         measure: &crate::support::FakeMeasure,
+        clock: &clock,
+        now: SystemTime::now(),
         max_h: 2000.0,
     });
     for n in &built.scene.nodes {
@@ -604,16 +901,119 @@ fn typed_token_stays_out_of_scene_model_and_debug() {
 
 #[test]
 fn external_key_changes_only_with_connections_accounts_or_failed_hotkeys() {
-    let (_d, mut s, _m) = setup();
+    let (_d, mut s, m) = setup();
     let none = std::collections::BTreeSet::new();
-    let base = external_key(&s, &none);
-    assert_eq!(base, external_key(&s, &none));
+    let now = SystemTime::now();
+    let key = |s: &Store, failed| external_key(s, &m, failed, now);
+    let base = key(&s, &none);
+    assert_eq!(base, key(&s, &none));
     s.set_connection(Jira, ConnectionLine::Rejected);
-    let rejected = external_key(&s, &none);
+    let rejected = key(&s, &none);
     assert_ne!(base, rejected);
     s.accounts.insert(Jira, "j@x".into());
-    let with_account = external_key(&s, &none);
+    let with_account = key(&s, &none);
     assert_ne!(rejected, with_account);
     let failed = std::collections::BTreeSet::from(["open"]);
-    assert_ne!(with_account, external_key(&s, &failed));
+    assert_ne!(with_account, key(&s, &failed));
+}
+
+#[test]
+fn the_chrome_switch_flips_the_store_and_persists() {
+    let (_d, mut s, mut m) = setup();
+    let kv = MemoryStore::default();
+    let mut saved = settings::load(&kv, &mut s);
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::ToggleChromeAllow,
+        SystemTime::now(),
+    );
+    assert_eq!(e, vec![SettingsEffect::Persist]);
+    assert!(s.chrome_auto_allow);
+    settings::persist_store(&kv, &mut saved, &s, DEFAULT_PROMPT);
+    assert_eq!(kv.get_bool("chromeAutoAllow"), Some(true));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::ToggleChromeAllow,
+        SystemTime::now(),
+    );
+    assert_eq!(e, vec![SettingsEffect::Persist]);
+    assert!(!s.chrome_auto_allow);
+}
+
+#[test]
+fn turning_the_chrome_switch_on_without_permission_asks_for_it() {
+    let (_d, mut s, mut m) = setup();
+    s.chrome_no_permission = true;
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::ToggleChromeAllow,
+        SystemTime::now(),
+    );
+    assert_eq!(
+        e,
+        vec![
+            SettingsEffect::Persist,
+            SettingsEffect::RequestAccessibility
+        ]
+    );
+    // Turning it off never asks.
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::ToggleChromeAllow,
+        SystemTime::now(),
+    );
+    assert_eq!(e, vec![SettingsEffect::Persist]);
+}
+
+#[test]
+fn open_accessibility_opens_the_pane_and_reads_opened_for_three_seconds() {
+    let (_d, mut s, mut m) = setup();
+    let now = SystemTime::now();
+    assert!(!m.just_opened(now));
+    let e = apply(
+        &mut m,
+        &mut s,
+        SettingsAction::OpenAccessibility,
+        SystemTime::now(),
+    );
+    assert_eq!(e, vec![SettingsEffect::OpenAccessibility]);
+    let clicked = m.accessibility_opened.unwrap();
+    assert!(m.just_opened(clicked + Duration::from_secs(2)));
+    assert!(!m.just_opened(clicked + Duration::from_secs(3)));
+}
+
+#[test]
+fn external_key_changes_with_the_chrome_switch_press_permission_and_button() {
+    let (_d, mut s, mut m) = setup();
+    let none = std::collections::BTreeSet::new();
+    let now = SystemTime::now();
+    let mut seen = vec![external_key(&s, &m, &none, now)];
+    let mut changed = |s: &Store, m: &SettingsModel, at| {
+        let key = external_key(s, m, &none, at);
+        assert_ne!(Some(&key), seen.last());
+        seen.push(key);
+    };
+    s.chrome_auto_allow = true;
+    changed(&s, &m, now);
+    s.chrome_last = Some(LastPress {
+        kind: LastKind::Failed,
+        at: now,
+        text: String::new(),
+    });
+    changed(&s, &m, now);
+    s.chrome_no_permission = true;
+    changed(&s, &m, now);
+    apply(
+        &mut m,
+        &mut s,
+        SettingsAction::OpenAccessibility,
+        SystemTime::now(),
+    );
+    let clicked = m.accessibility_opened.unwrap();
+    changed(&s, &m, clicked);
+    changed(&s, &m, clicked + Duration::from_secs(3));
 }

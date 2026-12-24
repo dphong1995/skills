@@ -3,6 +3,9 @@
 
 use std::ffi::c_void;
 
+/// Whether this process may post events (Accessibility granted to the terminal that runs it).
+pub use crate::ax::trusted;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct CgPoint {
@@ -30,11 +33,6 @@ unsafe extern "C" {
     fn CFRelease(cf: *const c_void);
 }
 
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-}
-
 const HID_TAP: u32 = 0;
 const MOVED: u32 = 5;
 const LEFT_DOWN: u32 = 1;
@@ -47,12 +45,6 @@ const FLAG_SHIFT: u64 = 0x20000;
 const FLAG_CONTROL: u64 = 0x40000;
 const FLAG_ALT: u64 = 0x80000;
 const FLAG_COMMAND: u64 = 0x100000;
-
-/// Whether this process may post events (Accessibility granted to the terminal that runs it).
-pub fn trusted() -> bool {
-    // SAFETY: no arguments.
-    unsafe { AXIsProcessTrusted() }
-}
 
 fn mouse(kind: u32, x: f64, y: f64, button: u32) {
     // SAFETY: the event is created, posted and released here; a null source is allowed.

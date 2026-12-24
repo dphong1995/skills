@@ -4,15 +4,19 @@ use claude_sessions_core::procs::{KILL_GRACE_SECS, RawProc, Scan};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::mem::{MaybeUninit, size_of};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// `PROC_UID_ONLY` of `<sys/proc_info.h>`; the `libc` crate lacks it.
 const PROC_UID_ONLY: u32 = 4;
 /// `PROC_PIDFDSOCKETINFO` of `<sys/proc_info.h>`; the `libc` crate lacks it.
 const PROC_PIDFDSOCKETINFO: libc::c_int = 3;
-/// `SOCKINFO_TCP` and `TSI_S_LISTEN` of `<sys/proc_info.h>`.
+/// `SOCKINFO_TCP`, `TSI_S_LISTEN` and `TSI_S_ESTABLISHED` of `<sys/proc_info.h>`.
 const SOCKINFO_TCP: i32 = 2;
 const TSI_S_LISTEN: i32 = 1;
+const TSI_S_ESTABLISHED: i32 = 4;
+/// `INI_IPV4` of `<sys/proc_info.h>`: `insi_vflag` of a socket that carries IPv4, its address in the last 4 bytes.
+const INI_IPV4: u8 = 1;
 /// Marks a Bash-tool wrapper in its argv.
 const SNAPSHOT_MARK: &str = "/.claude/shell-snapshots/";
 /// `kern.argmax` is 1 MiB on macOS; the buffer for `KERN_PROCARGS2`.
@@ -40,12 +44,33 @@ struct VinfoStat([u8; 136]);
 #[repr(C)]
 struct SockbufInfo([u8; 24]);
 
-/// `struct in_sockinfo` of `<sys/proc_info.h>`: `insi_lport` (network byte order) is at offset 4.
+/// `struct in_sockinfo` of `<sys/proc_info.h>`: the ports are in network byte order, and an address is an
+/// `in6_addr` or an `in4in6_addr` (12 bytes of padding, then the `in_addr`).
 #[repr(C)]
 struct InSockInfo {
     insi_fport: i32,
     insi_lport: i32,
-    rest: [u8; 72],
+    insi_gencnt: u64,
+    insi_flags: u32,
+    insi_flow: u32,
+    insi_vflag: u8,
+    insi_ip_ttl: u8,
+    rfu_1: u32,
+    insi_faddr: [u8; 16],
+    insi_laddr: [u8; 16],
+    /// `insi_v4` and `insi_v6`.
+    rest: [u8; 16],
+}
+
+/// One end of a socket; an IPv4-mapped IPv6 address (a dual-stack socket) reads as IPv4.
+fn end(vflag: u8, address: [u8; 16], port: i32) -> SocketAddr {
+    let ip = if vflag & INI_IPV4 != 0 {
+        let [.., a, b, c, d] = address;
+        IpAddr::V4(Ipv4Addr::new(a, b, c, d))
+    } else {
+        IpAddr::V6(Ipv6Addr::from(address)).to_canonical()
+    };
+    SocketAddr::new(ip, u16::from_be(port as u16))
 }
 
 /// `struct tcp_sockinfo` of `<sys/proc_info.h>` (the union member is padded to the union size).
@@ -287,7 +312,15 @@ fn c_chars(chars: &[libc::c_char]) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn listen_ports(pid: i32) -> Vec<u16> {
+/// The two ends and the state of one TCP socket.
+struct TcpSocket {
+    local: SocketAddr,
+    remote: SocketAddr,
+    state: i32,
+}
+
+/// Every TCP socket among the open file descriptors of `pid`; empty when the process is gone or not readable.
+fn tcp_sockets(pid: i32) -> Vec<TcpSocket> {
     // SAFETY: a null buffer with size 0 only asks for the byte count.
     let bytes =
         unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
@@ -316,7 +349,7 @@ fn listen_ports(pid: i32) -> Vec<u16> {
         return Vec::new();
     }
     fds.truncate(got as usize / entry);
-    let mut ports = Vec::new();
+    let mut sockets = Vec::new();
     for fd in fds
         .iter()
         .filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32)
@@ -338,13 +371,75 @@ fn listen_ports(pid: i32) -> Vec<u16> {
         // SAFETY: the kernel filled the whole struct (checked above); all fields are plain integers.
         let info = unsafe { info.assume_init() };
         let tcp = &info.psi.soi_proto;
-        if info.psi.soi_kind == SOCKINFO_TCP && tcp.tcpsi_state == TSI_S_LISTEN {
-            ports.push(u16::from_be(tcp.tcpsi_ini.insi_lport as u16));
+        if info.psi.soi_kind == SOCKINFO_TCP {
+            let ini = &tcp.tcpsi_ini;
+            sockets.push(TcpSocket {
+                local: end(ini.insi_vflag, ini.insi_laddr, ini.insi_lport),
+                remote: end(ini.insi_vflag, ini.insi_faddr, ini.insi_fport),
+                state: tcp.tcpsi_state,
+            });
         }
     }
+    sockets
+}
+
+fn listen_ports(pid: i32) -> Vec<u16> {
+    listening(&tcp_sockets(pid))
+}
+
+fn listening(sockets: &[TcpSocket]) -> Vec<u16> {
+    let mut ports: Vec<u16> = sockets
+        .iter()
+        .filter(|s| s.state == TSI_S_LISTEN)
+        .map(|s| s.local.port())
+        .collect();
     ports.sort_unstable();
     ports.dedup();
     ports
+}
+
+/// One established TCP connection of a process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TcpConn {
+    pub local: SocketAddr,
+    pub remote: SocketAddr,
+}
+
+/// The established TCP connections of `pid`; empty when the process is gone or not readable.
+pub fn tcp_connections(pid: i32) -> Vec<TcpConn> {
+    established(&tcp_sockets(pid))
+}
+
+fn established(sockets: &[TcpSocket]) -> Vec<TcpConn> {
+    sockets
+        .iter()
+        .filter(|s| s.state == TSI_S_ESTABLISHED)
+        .map(|s| TcpConn {
+            local: s.local,
+            remote: s.remote,
+        })
+        .collect()
+}
+
+/// A process's side as a server, from one read of its sockets.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ServerSockets {
+    /// The ports it listens on.
+    pub listening: Vec<u16>,
+    /// The established connections on those ports.
+    pub accepted: Vec<TcpConn>,
+}
+
+/// The listening ports of `pid` and the connections accepted on them; empty when the process is gone or not readable.
+pub fn server_sockets(pid: i32) -> ServerSockets {
+    let sockets = tcp_sockets(pid);
+    let listening = listening(&sockets);
+    let mut accepted = established(&sockets);
+    accepted.retain(|c| listening.contains(&c.local.port()));
+    ServerSockets {
+        listening,
+        accepted,
+    }
 }
 
 /// `KERN_PROCARGS2`: `argc: i32`, exec path, NULs, `argc` argv strings, then `KEY=VALUE` strings.
@@ -541,6 +636,10 @@ mod tests {
     #[test]
     fn socket_fdinfo_matches_the_header_size() {
         assert_eq!(size_of::<SocketFdInfo>(), 792);
+        assert_eq!(size_of::<InSockInfo>(), 80);
+        assert_eq!(std::mem::offset_of!(InSockInfo, insi_vflag), 24);
+        assert_eq!(std::mem::offset_of!(InSockInfo, insi_faddr), 32);
+        assert_eq!(std::mem::offset_of!(InSockInfo, insi_laddr), 48);
     }
 
     #[test]
@@ -609,6 +708,70 @@ mod tests {
         let scan = Scanner::new().scan();
         let p = find(&scan, child.0.id() as i32);
         assert!(p.ports.contains(&port), "{port} not in {:?}", p.ports);
+    }
+
+    #[test]
+    fn tcp_connections_lists_an_established_loopback_pair() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let _accepted = listener.accept().unwrap();
+        let server = listener.local_addr().unwrap();
+        let conns = tcp_connections(std::process::id() as i32);
+        let pair = TcpConn {
+            local: client.local_addr().unwrap(),
+            remote: server,
+        };
+        assert!(conns.contains(&pair), "{pair:?} not in {conns:?}");
+        // The listening socket has no peer.
+        assert!(
+            !conns
+                .iter()
+                .any(|c| c.local == server && c.remote.port() == 0)
+        );
+    }
+
+    #[test]
+    fn tcp_connections_reads_ipv6_and_dual_stack_addresses() {
+        let own = std::process::id() as i32;
+        // IPv6 loopback, then an IPv4 client of a dual-stack socket: its accepted side reads as IPv4.
+        for (bind, to) in [("[::1]:0", "::1"), ("[::]:0", "127.0.0.1")] {
+            let listener = std::net::TcpListener::bind(bind).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let client = std::net::TcpStream::connect((to, port)).unwrap();
+            let _accepted = listener.accept().unwrap();
+            let (here, there) = (client.local_addr().unwrap(), client.peer_addr().unwrap());
+            let conns = tcp_connections(own);
+            for pair in [
+                TcpConn {
+                    local: here,
+                    remote: there,
+                },
+                TcpConn {
+                    local: there,
+                    remote: here,
+                },
+            ] {
+                assert!(conns.contains(&pair), "{pair:?} not in {conns:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn server_sockets_gives_the_listening_port_and_the_peer() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let _accepted = listener.accept().unwrap();
+        let server = listener.local_addr().unwrap();
+        let from = client.local_addr().unwrap();
+        let found = server_sockets(std::process::id() as i32);
+        assert!(found.listening.contains(&server.port()), "{found:?}");
+        let peer = TcpConn {
+            local: server,
+            remote: from,
+        };
+        assert!(found.accepted.contains(&peer), "{peer:?} not in {found:?}");
+        // The client's side of the pair is not an accepted connection.
+        assert!(!found.accepted.iter().any(|c| c.local == from));
     }
 
     #[test]

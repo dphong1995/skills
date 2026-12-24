@@ -109,6 +109,20 @@ Giới hạn: process chạy riêng từ binary hệ thống (ví dụ `sleep 60
 
 ![Thẻ session sống với process](docs/images/40-procs-live-open.png)
 
+## Tự nhấn Allow cho Chrome
+
+Công tắc `Tự nhấn Allow cho Claude` trong `Cài đặt`, nhóm `CHROME` (mặc định tắt): widget nhấn `Allow` trên hộp thoại
+remote debugging của Chrome khi mọi kết nối đều của Claude, và đóng thanh báo tự động hoá. Thẻ phiên vừa vào Chrome hiện
+`· ✓ đã vào Chrome` trong 5 giây. Cần quyền ở Privacy & Security → `Device Control and Data Access` (macOS 27; bản
+trước gọi là `Accessibility`). Build từ nguồn thì chạy `bash claude-sessions/signing.sh` một lần trước khi build để
+quyền không mất sau mỗi lần build.
+Khi macOS hỏi có cho dùng khoá ký không, chọn `Allow`, đừng chọn `Always Allow`: đã `Always Allow` thì tiến trình nào
+của bạn cũng ký được một binary thừa hưởng quyền Accessibility. Bản macOS mới có thể ghi nút là `Allow Once`; nếu macOS
+hỏi về khoá này khi bạn không chạy `signing.sh` hay build, chọn `Deny`. Hành vi đầy đủ và khi nào widget không nhấn:
+[README gốc](../README.md#tự-nhấn-allow-cho-chrome).
+
+![Thẻ vừa vào Chrome](crates/claude-sessions/tests/snapshots/62-chrome-allowed.png)
+
 ## Cài và chạy
 
 ```bash

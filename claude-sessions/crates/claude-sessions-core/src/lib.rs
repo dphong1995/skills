@@ -5,6 +5,7 @@ pub mod action;
 pub mod agents;
 pub mod basic_auth_http;
 pub mod bitbucket;
+pub mod chrome_allow;
 pub mod closed_sessions;
 pub mod cmux;
 pub mod code_rabbit;

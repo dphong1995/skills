@@ -173,3 +173,18 @@ fn a_finished_pr_sets_no_deadline_from_its_last_comment() {
     assert_eq!(deadline("MERGED"), None);
     assert_eq!(deadline("OPEN"), Some(t0() + Duration::from_secs(30)));
 }
+
+#[test]
+fn rebuilds_when_the_chrome_notice_ends() {
+    let mut snap = snapshot(vec![Session::new("a", "alpha", "/work/a", "idle")]);
+    snap.chrome_allowed.insert("a".to_string(), t0());
+    let panel = PanelState::new();
+    assert_eq!(
+        next_rebuild(&snap, &panel, true, t0() + Duration::from_secs(1)),
+        Some(t0() + Duration::from_secs(5))
+    );
+    assert_eq!(
+        next_rebuild(&snap, &panel, true, t0() + Duration::from_secs(5)),
+        None
+    );
+}

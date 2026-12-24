@@ -318,6 +318,8 @@ pub struct Snapshot {
     pub peeking: bool,
     pub muted: bool,
     pub bg_opacity: f64,
+    /// Session id -> when the widget let it into Chrome, for the 5 s its card says so.
+    pub chrome_allowed: HashMap<String, SystemTime>,
 }
 
 /// One row of `Chạy nền`: a background job whose viewer is gone.

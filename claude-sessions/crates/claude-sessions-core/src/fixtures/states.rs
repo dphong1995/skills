@@ -1396,6 +1396,19 @@ pub fn state_40_procs_live_open(dir: &Path, now: SystemTime) -> State {
     f.done()
 }
 
+/// The card of a session just let into Chrome: the notice on its folder line, before the process tail.
+pub fn state_62_chrome_allowed(dir: &Path, now: SystemTime) -> State {
+    let (mut snap, panel) = state_40_procs_live_open(dir, now);
+    let with_procs = snap
+        .sessions
+        .iter()
+        .find(|s| snap.procs.get(&s.id).is_some_and(|p| p.has_suffix()))
+        .map(|s| s.id.clone())
+        .expect("a session with a process tail");
+    snap.chrome_allowed.insert(with_procs, now);
+    (snap, panel)
+}
+
 pub fn state_41_procs_closed_open(dir: &Path, now: SystemTime) -> State {
     let mut f = procs_store(dir, now);
     f.hover_row("x");
@@ -1689,6 +1702,7 @@ pub const STATES: &[(&str, StateFn)] = &[
     ("54-closed-opening", state_54_closed_opening),
     ("60-background-group", state_60_background_group),
     ("61-background-sending", state_61_background_sending),
+    ("62-chrome-allowed", state_62_chrome_allowed),
     ("reply-1-buttons", state_reply_1_buttons),
     ("reply-2-editor", state_reply_2_editor),
     ("40-card-states", state_40_card_states),

@@ -11,6 +11,7 @@ use self::links::{ButtonEntry, buttons, help, menu};
 pub use self::links::{PR_LIST_MAX, display_status, link_text, pr_item, pr_tone};
 pub use self::model::*;
 use crate::agents::{AgentEntry, AgentKey, AgentsSent};
+use crate::chrome_allow::{LastKind, LastPress, Outcome};
 use crate::closed_sessions::{ClosedSession, ClosedSessions, ClosedStore};
 use crate::credentials::{ConnectionState, Service};
 use crate::feed::{self, BlockState, FeedMonitor, FeedQuestion};
@@ -37,6 +38,8 @@ const DEPARTED_WINDOW: f64 = 10.0;
 const SEND_TIMEOUT: f64 = 15.0;
 const HIDE_AFTER: f64 = 30.0;
 const PEEK_FOR: f64 = 5.0;
+/// How long a card says its session was let into Chrome.
+pub const CHROME_NOTICE: f64 = 5.0;
 const AGENTS_REFRESH: f64 = 30.0;
 const AGENTS_MIN_GAP: f64 = 2.0;
 const PR_STALE_AFTER: f64 = 300.0;
@@ -193,6 +196,13 @@ pub struct Store {
     /// The Jira site the user typed in the Settings window; wins over the learned one.
     pub jira_site: Option<String>,
     pub pr_last_success: Option<SystemTime>,
+    /// The saved switch: press `Allow` on Chrome's remote debugging dialog for Claude.
+    pub chrome_auto_allow: bool,
+    pub chrome_last: Option<LastPress>,
+    /// The last run found no Accessibility permission.
+    pub chrome_no_permission: bool,
+    /// Session id -> when it was let into Chrome.
+    chrome_allowed: HashMap<String, SystemTime>,
     pub empty_since: Option<SystemTime>,
     /// File reads done for the running-tool line, for tests.
     pub activity_reads: usize,
@@ -299,6 +309,10 @@ impl Store {
             jira_projects: HashMap::new(),
             jira_site: None,
             pr_last_success: None,
+            chrome_auto_allow: false,
+            chrome_last: None,
+            chrome_no_permission: false,
+            chrome_allowed: HashMap::new(),
             empty_since: options.start_hidden.then_some(UNIX_EPOCH),
             activity_reads: 0,
             transcript_bytes_read: 0,
@@ -485,6 +499,54 @@ impl Store {
         }
     }
 
+    /// Takes what a run of `chrome_allow::run_once` came to, received at `now`: the card notice counts from then, the
+    /// last press keeps its own time.
+    pub fn set_chrome_outcome(&mut self, o: Outcome, now: SystemTime) {
+        self.chrome_no_permission = o == Outcome::NoPermission;
+        let (kind, at, text) = match o {
+            Outcome::Allowed { sessions, at } => {
+                self.chrome_allowed
+                    .retain(|_, t| secs_since(now, *t) < CHROME_NOTICE);
+                let first = sessions.first().map_or_else(String::new, |id| {
+                    self.sessions
+                        .iter()
+                        .find(|s| s.id == *id)
+                        .map(|s| s.title().to_string())
+                        .or_else(|| {
+                            let job = self.background.iter().find(|b| b.id == *id);
+                            job.map(|b| b.name.clone())
+                        })
+                        .unwrap_or_else(|| id.chars().take(8).collect())
+                });
+                let more = sessions.len().saturating_sub(1);
+                self.chrome_allowed
+                    .extend(sessions.into_iter().map(|id| (id, now)));
+                let text = if more > 0 {
+                    format!("{first} +{more}")
+                } else {
+                    first
+                };
+                (LastKind::Allowed, at, text)
+            }
+            Outcome::Foreign { name, at } => (LastKind::Foreign, at, name),
+            Outcome::Failed { at } => (LastKind::Failed, at, String::new()),
+            Outcome::NoPermission => return,
+        };
+        self.chrome_last = Some(LastPress { kind, at, text });
+    }
+
+    /// The notices still to show: young enough, and of a session that is listed.
+    fn chrome_notices(&self) -> HashMap<String, SystemTime> {
+        self.chrome_allowed
+            .iter()
+            .filter(|(id, at)| {
+                secs_since(self.now, **at) < CHROME_NOTICE
+                    && self.sessions.iter().any(|s| s.id == **id)
+            })
+            .map(|(id, at)| (id.clone(), *at))
+            .collect()
+    }
+
     /// What a fetch started at `at` is sent for: the session files of the last refresh.
     pub fn agents_sent(&self, at: SystemTime) -> AgentsSent {
         AgentsSent {
@@ -650,6 +712,7 @@ impl Store {
             peeking: self.peeking(),
             muted: self.muted,
             bg_opacity: self.bg_opacity,
+            chrome_allowed: self.chrome_notices(),
         }
     }
 

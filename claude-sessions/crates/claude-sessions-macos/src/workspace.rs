@@ -1,4 +1,5 @@
-//! `NSWorkspace`: opening links, finding the cmux app by bundle id (never `PATH`), the frontmost app.
+//! `NSWorkspace`: opening links, finding the cmux app by bundle id (never `PATH`), the frontmost app, the running
+//! Chrome.
 
 use std::path::PathBuf;
 
@@ -60,6 +61,23 @@ pub fn cmux_cli_path() -> Option<PathBuf> {
 pub fn frontmost_bundle_id() -> Option<String> {
     let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
     app.bundleIdentifier().map(|b| b.to_string())
+}
+
+const CHROME_BUNDLE_ID: &str = "com.google.Chrome";
+
+/// The pids of the running Google Chromes (the stable channel only).
+pub fn chrome_pids() -> Vec<i32> {
+    let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
+        CHROME_BUNDLE_ID,
+    ));
+    apps.iter().map(|app| app.processIdentifier()).collect()
+}
+
+/// The pid of the frontmost application. AppKit refreshes it only while the main run loop runs: a process without
+/// one keeps seeing the first answer.
+pub fn frontmost_pid() -> Option<i32> {
+    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    Some(app.processIdentifier())
 }
 
 /// Replaces the general pasteboard's text with `text`.

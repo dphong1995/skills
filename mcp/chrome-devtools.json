@@ -1,0 +1,15 @@
+{
+  "type": "stdio",
+  "command": "npx",
+  "args": [
+    "-y",
+    "chrome-devtools-mcp@latest",
+    "--autoConnect",
+    "--category-memory=false",
+    "--category-emulation=false",
+    "--screenshot-max-width=1280",
+    "--no-usage-statistics",
+    "--no-performance-crux"
+  ],
+  "env": {}
+}

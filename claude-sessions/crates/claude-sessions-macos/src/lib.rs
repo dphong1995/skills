@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod apple_script;
+pub mod ax;
 pub mod defaults;
 pub mod dialogs;
 #[cfg(feature = "hid")]

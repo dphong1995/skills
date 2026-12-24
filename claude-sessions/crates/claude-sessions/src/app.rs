@@ -15,6 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 use claude_sessions_core::action::Action;
 use claude_sessions_core::agents::{self, AgentEntry, AgentsSent};
 use claude_sessions_core::bitbucket::{BitbucketClient, CredentialReloading};
+use claude_sessions_core::chrome_allow::{Mcp, claude_mcps};
 use claude_sessions_core::closed_sessions::ClosedStore;
 use claude_sessions_core::cmux;
 use claude_sessions_core::credentials::{self, Service};
@@ -31,7 +32,8 @@ use claude_sessions_core::quota::QuotaReader;
 use claude_sessions_core::scene::{HitId, Rect};
 use claude_sessions_core::shell::run_process;
 use claude_sessions_core::store::{Effect, Paths, Snapshot, Store, StoreOptions};
-use claude_sessions_macos::defaults::{UserDefaultsStore, beep};
+use claude_sessions_core::time::unix_secs;
+use claude_sessions_macos::defaults::{UserDefaultsStore, beep, clock_text};
 use claude_sessions_macos::keys::{self, KeyInfo, KeyMonitor};
 use claude_sessions_macos::main_queue::{self, Ticker};
 use claude_sessions_macos::menu as mac_menu;
@@ -40,10 +42,11 @@ use claude_sessions_macos::process;
 use claude_sessions_macos::procscan::Scanner;
 use claude_sessions_macos::text::CoreTextMeasure;
 use claude_sessions_macos::ui::{EventHandler, UiEvent, WidgetPanelHandle};
-use claude_sessions_macos::{NotificationObserver, app as mac_app, screens, workspace};
+use claude_sessions_macos::{NotificationObserver, app as mac_app, ax, screens, workspace};
 use url::Url;
 
 use crate::actions::{self, Completion, Poster};
+use crate::chrome_worker::{self, ChromeWorker};
 use crate::effects::{RealRunner, claude_cli};
 use crate::hits::{Click, ClickEnv, Target, Targets, disarm};
 use crate::hotkey::{Hotkeys, Which};
@@ -62,6 +65,9 @@ type WeakState = Weak<RefCell<AppState>>;
 
 /// Ticks a panel may stay off the active Space before it is rebuilt (Swift `rebuildPanelsOffSpace`).
 const OFF_SPACE_TICKS: u32 = 3;
+
+const ACCESSIBILITY_PANE: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
 /// A fixed snapshot shown instead of the store (`CLAUDE_SESSIONS_FIXTURE`, `fixtures` feature only).
 struct Fixture {
@@ -127,6 +133,13 @@ pub struct AppState {
     procscan: Option<ProcScan>,
     /// The `claude agents --json` fetcher; `None` in fixture mode or once its thread is gone.
     agents: Option<AgentsFetch>,
+    /// Whether this process may press in Chrome at all: a live run of the installed app.
+    chrome_may_press: bool,
+    /// The `chrome-allow` thread; `Some` only while the switch is on.
+    chrome: Option<ChromeWorker>,
+    /// The app that was in front before Chrome, while the switch is on.
+    chrome_front: chrome_worker::Front,
+    chromes: chrome_worker::Chromes,
 }
 
 /// `CLAUDE_SESSIONS_FRAME_LOG=1` also logs every scene rebuild (the renderer logs every node redraw).
@@ -229,10 +242,15 @@ fn read_credentials() -> Receiver<Credentials> {
     rx
 }
 
-/// The process scanner's worker thread: one job (the live `session id -> claude pid` map) in, one `ProcTable` out.
+/// What one scan gives: the process table and the `chrome-devtools-mcp` processes of live sessions.
+type Scanned = (ProcTable, Vec<Mcp>);
+
+/// The process scanner's worker thread: one job (the live `session id -> claude pid` map) in, one `Scanned` out.
 struct ProcScan {
     jobs: Sender<HashMap<String, i32>>,
-    tables: Receiver<ProcTable>,
+    tables: Receiver<Scanned>,
+    /// Of the last scan.
+    mcps: Vec<Mcp>,
     /// A scan job was sent and its table has not come back yet; at most one runs at a time.
     in_flight: bool,
     /// A kill finished: scan on the next tick instead of waiting for the 5th.
@@ -248,8 +266,9 @@ fn start_procscan() -> Option<ProcScan> {
         .spawn(move || {
             let (mut scanner, mut model) = (Scanner::new(), ProcModel::default());
             for live in job_rx {
-                let table = model.update(&scanner.scan(), &live);
-                if table_tx.send(table).is_err() {
+                let scan = scanner.scan();
+                let scanned = (model.update(&scan, &live), claude_mcps(&scan, &live));
+                if table_tx.send(scanned).is_err() {
                     break;
                 }
             }
@@ -258,6 +277,7 @@ fn start_procscan() -> Option<ProcScan> {
         Ok(_) => Some(ProcScan {
             jobs,
             tables,
+            mcps: Vec::new(),
             in_flight: false,
             rescan: false,
         }),
@@ -273,8 +293,9 @@ fn start_procscan() -> Option<ProcScan> {
 fn step_scan(scan: &mut ProcScan, store: &mut Store, ticks: u64) -> bool {
     loop {
         match scan.tables.try_recv() {
-            Ok(table) => {
+            Ok((table, mcps)) => {
                 scan.in_flight = false;
+                scan.mcps = mcps;
                 store.set_procs(table);
             }
             Err(TryRecvError::Empty) => break,
@@ -467,13 +488,21 @@ impl AppState {
             if self.ticks.is_multiple_of(2) {
                 self.check_focused_pane();
             }
+            self.allow_chrome();
             self.persist_settings();
         }
-        if self
-            .settings
-            .as_ref()
-            .is_some_and(|w| w.rendered_key != external_key(&self.store, &self.hotkeys.failed))
-        {
+        if self.settings.is_some() {
+            self.check_accessibility();
+        }
+        if self.settings.as_ref().is_some_and(|w| {
+            let key = external_key(
+                &self.store,
+                &w.model,
+                &self.hotkeys.failed,
+                SystemTime::now(),
+            );
+            w.rendered_key != key
+        }) {
             self.render_settings();
         }
         let snap = self.snapshot();
@@ -557,6 +586,50 @@ impl AppState {
             // The scanner thread is gone: an empty table lets the store prune and the widget hide, and no more jobs go out.
             self.procscan = None;
             self.store.set_procs(ProcTable::default());
+        }
+    }
+
+    /// Whether the Accessibility permission is missing, asked only while the switch is on: off means no AX call.
+    fn check_accessibility(&mut self) {
+        if self.store.chrome_auto_allow {
+            self.store.chrome_no_permission = !ax::trusted();
+        }
+    }
+
+    /// With the switch on: takes finished runs of the `chrome-allow` thread into the store and sends the next one. Off
+    /// means no thread and no AX call.
+    fn allow_chrome(&mut self) {
+        if !(self.chrome_may_press && self.store.chrome_auto_allow) {
+            self.chrome = None;
+            self.chrome_front = Default::default();
+            self.chromes = Default::default();
+            return;
+        }
+        if self.chrome.is_none() {
+            self.chrome = ChromeWorker::start();
+        }
+        let front = workspace::frontmost_pid();
+        let chromes = self.chromes.at(front, workspace::chrome_pids);
+        self.chrome_front.see(front, chromes, Instant::now());
+        let Some(worker) = &mut self.chrome else {
+            return;
+        };
+        if !worker.drain(&mut self.store) {
+            self.chrome = None;
+            return;
+        }
+        let mcps = self.procscan.as_ref().map_or(&[][..], |s| &s.mcps);
+        // Every other tick: a new connection is still seen within about 2 s, and the thread wakes half as often. The
+        // front app is noted on every tick, so a dialog's jump is at most one tick old when the job goes.
+        if self.ticks.is_multiple_of(2) && worker.idle() && !mcps.is_empty() && !chromes.is_empty()
+        {
+            worker.send(chrome_worker::Job {
+                mcps: mcps.to_vec(),
+                live: self.store.live_pids(),
+                chromes: chromes.to_vec(),
+                front: self.chrome_front.before(Instant::now()),
+            });
+            self.chrome_front.sent();
         }
     }
 
@@ -771,7 +844,7 @@ fn cmux_frontmost() -> bool {
 }
 
 /// Runs `work` on a thread called `name`; false (after logging) when the thread could not start.
-fn spawn_named(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
+pub(crate) fn spawn_named(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
     let spawned = std::thread::Builder::new().name(name.into()).spawn(work);
     if let Err(e) = &spawned {
         eprintln!("{name} thread: {e}");
@@ -949,6 +1022,7 @@ fn open_settings(weak: &WeakState, focus: Option<Service>, screen: Rect) {
                 rendered_key: ExternalKey::default(),
                 previous_app,
             });
+            s.check_accessibility();
             s.render_settings();
             if let Some(w) = &s.settings {
                 let f = w.window.frame();
@@ -1016,7 +1090,7 @@ fn handle_settings_event(weak: &WeakState, event: UiEvent) {
             let kept = with_state(weak, |s| {
                 let w = s.settings.as_mut()?;
                 let action = note_field(&mut w.tokens, &key, &text)?;
-                apply(&mut w.model, &mut s.store, action);
+                apply(&mut w.model, &mut s.store, action, SystemTime::now());
                 Some(())
             })
             .flatten();
@@ -1052,8 +1126,12 @@ fn handle_settings_event(weak: &WeakState, event: UiEvent) {
 /// Applies an action to the model, runs what it asks for and shows the result.
 fn run_settings_action(weak: &WeakState, action: SettingsAction) {
     let effects = with_state(weak, |s| {
+        // Turning the switch on is the first moment the permission matters.
+        if action == SettingsAction::ToggleChromeAllow && !s.store.chrome_auto_allow {
+            s.store.chrome_no_permission = !ax::trusted();
+        }
         let w = s.settings.as_mut()?;
-        Some(apply(&mut w.model, &mut s.store, action))
+        Some(apply(&mut w.model, &mut s.store, action, SystemTime::now()))
     })
     .flatten()
     .unwrap_or_default();
@@ -1096,6 +1174,8 @@ fn run_settings_effect(weak: &WeakState, effect: SettingsEffect) {
                 workspace::open_https(&url);
             }
         }
+        SettingsEffect::RequestAccessibility => ax::request_trust(),
+        SettingsEffect::OpenAccessibility => open_accessibility_pane(),
         SettingsEffect::CloseWindow => {
             let closed = with_state(weak, |s| s.settings.take()).flatten();
             if let Some(w) = closed {
@@ -1112,6 +1192,18 @@ fn run_settings_effect(weak: &WeakState, effect: SettingsEffect) {
             schedule_key_sync(weak);
         }
     }
+}
+
+/// `open` runs on its own thread: it is waited for, and the main thread must not.
+fn open_accessibility_pane() {
+    spawn_named("claude-sessions.open", || {
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg(ACCESSIBILITY_PANE)
+            .status();
+        if let Err(e) = status {
+            eprintln!("open Accessibility settings: {e}");
+        }
+    });
 }
 
 /// The hotkey choices as a popup at the pointer; the pick is applied on a later turn. No state is borrowed while it runs.
@@ -1506,14 +1598,17 @@ impl AppState {
         let Some(w) = self.settings.as_mut() else {
             return;
         };
+        let now = SystemTime::now();
         let built = crate::views::settings::build(&SettingsView {
             model: &w.model,
             store: &self.store,
             hotkeys: &self.hotkeys,
             measure: &CoreTextMeasure,
+            clock: &|t| clock_text(unix_secs(t)),
+            now,
             max_h: w.max_h,
         });
-        w.rendered_key = external_key(&self.store, &self.hotkeys.failed);
+        w.rendered_key = external_key(&self.store, &w.model, &self.hotkeys.failed, now);
         let f = w.window.frame();
         let size = built.scene.size;
         if (f.w, f.h) != (size.w, size.h) {
@@ -1921,6 +2016,10 @@ fn start() -> Running {
         ticks: 0,
         procscan,
         agents,
+        chrome_may_press: live && chrome_worker::may_press(),
+        chrome: None,
+        chrome_front: Default::default(),
+        chromes: Default::default(),
     }));
     let weak = Rc::downgrade(&shared);
     APP.with(|a| *a.borrow_mut() = Some(weak.clone()));
@@ -1987,12 +2086,13 @@ mod tests {
         assert_eq!(*shared.borrow(), 1);
     }
 
-    fn scan_pair() -> (ProcScan, Receiver<HashMap<String, i32>>, Sender<ProcTable>) {
+    fn scan_pair() -> (ProcScan, Receiver<HashMap<String, i32>>, Sender<Scanned>) {
         let (jobs, job_rx) = channel();
         let (table_tx, tables) = channel();
         let scan = ProcScan {
             jobs,
             tables,
+            mcps: Vec::new(),
             in_flight: false,
             rescan: false,
         };
@@ -2020,7 +2120,7 @@ mod tests {
         assert!(scan.in_flight);
         assert!(step_scan(&mut scan, &mut store, 5));
         assert!(job_rx.try_recv().is_err(), "one job at a time");
-        table_tx.send(ProcTable::default()).unwrap();
+        table_tx.send(Scanned::default()).unwrap();
         assert!(step_scan(&mut scan, &mut store, 6), "a table came back");
         assert!(!scan.in_flight);
         drop(job_rx);

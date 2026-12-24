@@ -3,6 +3,7 @@
 mod support;
 
 mod agents;
+mod chrome_allow;
 mod closed_sessions;
 mod cmux;
 mod code_rabbit;

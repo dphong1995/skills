@@ -3,6 +3,7 @@
 
 pub mod actions;
 pub mod app;
+pub mod chrome_worker;
 pub mod connect;
 pub mod drag;
 pub mod effects;

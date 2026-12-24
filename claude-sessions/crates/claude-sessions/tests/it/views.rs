@@ -4231,14 +4231,19 @@ mod settings_view {
     use crate::support::FakeMeasure;
     use claude_sessions::hits::Target;
     use claude_sessions::hotkey::Hotkeys;
-    use claude_sessions::settings_model::{CheckState, SettingsAction, SettingsModel, token_key};
+    use claude_sessions::settings_model::{
+        CheckState, SettingsAction, SettingsModel, apply, token_key,
+    };
+    use claude_sessions::theme;
     use claude_sessions::views::Built;
     use claude_sessions::views::settings::{SettingsView, WIDTH, build};
+    use claude_sessions_core::chrome_allow::{LastKind, LastPress};
     use claude_sessions_core::credentials::Service::{Bitbucket, Jira};
     use claude_sessions_core::kv::MemoryStore;
     use claude_sessions_core::pull_requests::DEFAULT_PROMPT;
-    use claude_sessions_core::scene::{DrawCmd, FieldKind};
+    use claude_sessions_core::scene::{Color, DrawCmd, FieldKind, ThemeColor};
     use claude_sessions_core::store::{Paths, Store, StoreOptions};
+    use std::time::{Duration, SystemTime};
 
     fn store(dir: &std::path::Path) -> Store {
         Store::new(
@@ -4252,14 +4257,140 @@ mod settings_view {
     }
 
     fn built(store: &Store, model: &SettingsModel, max_h: f64) -> Built {
+        built_at(store, model, max_h, SystemTime::now())
+    }
+
+    fn built_at(store: &Store, model: &SettingsModel, max_h: f64, now: SystemTime) -> Built {
         let hotkeys = Hotkeys::load(&MemoryStore::default());
+        let clock = |_: SystemTime| "11:02".to_string();
         build(&SettingsView {
             model,
             store,
             hotkeys: &hotkeys,
             measure: &FakeMeasure,
+            clock: &clock,
+            now,
             max_h,
         })
+    }
+
+    const OFF_LINE: &str = "Chrome sẽ hỏi mỗi khi một phiên Claude kết nối";
+    const OPEN_BUTTON: &str = "Mở System Settings";
+
+    /// The `CHROME` group's texts with their colours.
+    fn chrome_texts(b: &Built) -> Vec<(String, Color)> {
+        let node = b.scene.nodes.iter().find(|n| n.key.0 == "settings-chrome");
+        node.expect("no CHROME group")
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::Text { text, color, .. } => Some((text.clone(), *color)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn chrome_group_follows_the_hotkeys_and_has_the_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let m = SettingsModel::new(&s, DEFAULT_PROMPT, true);
+        let b = built(&s, &m, 2000.0);
+        let keys: Vec<&str> = b.scene.nodes.iter().map(|n| n.key.0.as_str()).collect();
+        let at = |k: &str| keys.iter().position(|x| *x == k).unwrap();
+        assert_eq!(at("settings-chrome"), at("settings-hotkeys") + 1);
+        let texts = chrome_texts(&b);
+        for want in ["CHROME", "Tự nhấn Allow cho Claude"] {
+            assert!(texts.iter().any(|t| t.0 == want), "no {want} in {texts:?}");
+        }
+        assert!(actions(&b).contains(&SettingsAction::ToggleChromeAllow));
+    }
+
+    #[test]
+    fn chrome_status_line_says_what_happened_in_its_colour() {
+        use ThemeColor::{Orange, Red, TextSecondary};
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store(dir.path());
+        let m = SettingsModel::new(&s, DEFAULT_PROMPT, true);
+        let last = |kind, text: &str| {
+            Some(LastPress {
+                kind,
+                at: SystemTime::UNIX_EPOCH,
+                text: text.to_string(),
+            })
+        };
+        let allowed = last(LastKind::Allowed, "Sửa trang đăng nhập");
+        let cases = [
+            (false, true, allowed.clone(), OFF_LINE, TextSecondary),
+            (
+                true,
+                true,
+                allowed.clone(),
+                "Cần quyền điều khiển máy (Accessibility)",
+                Red,
+            ),
+            (true, false, None, "Đang bật", TextSecondary),
+            (
+                true,
+                false,
+                allowed,
+                "Lần cuối: 11:02, Sửa trang đăng nhập",
+                TextSecondary,
+            ),
+            (
+                true,
+                false,
+                last(LastKind::Foreign, "node"),
+                "11:02: không nhấn, có kết nối từ node",
+                Orange,
+            ),
+            (
+                true,
+                false,
+                last(LastKind::Failed, ""),
+                "11:02: không nhấn được, hãy nhấn tay",
+                Red,
+            ),
+        ];
+        for (on, no_permission, last, line, color) in cases {
+            s.chrome_auto_allow = on;
+            s.chrome_no_permission = no_permission;
+            s.chrome_last = last;
+            let b = built(&s, &m, 2000.0);
+            let texts = chrome_texts(&b);
+            assert!(
+                texts.contains(&(line.to_string(), theme::solid(color))),
+                "no {line} in {texts:?}"
+            );
+            let needs_permission = on && no_permission;
+            assert_eq!(
+                actions(&b).contains(&SettingsAction::OpenAccessibility),
+                needs_permission,
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_accessibility_button_reads_opened_for_three_seconds() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store(dir.path());
+        s.chrome_auto_allow = true;
+        s.chrome_no_permission = true;
+        let mut m = SettingsModel::new(&s, DEFAULT_PROMPT, true);
+        let has = |b: &Built, want: &str| chrome_texts(b).iter().any(|t| t.0 == want);
+        assert!(has(&built(&s, &m, 2000.0), OPEN_BUTTON));
+        apply(
+            &mut m,
+            &mut s,
+            SettingsAction::OpenAccessibility,
+            SystemTime::now(),
+        );
+        let clicked = m.accessibility_opened.unwrap();
+        let b = built_at(&s, &m, 2000.0, clicked + Duration::from_secs(2));
+        assert!(has(&b, "Đã mở") && !has(&b, OPEN_BUTTON));
+        let b = built_at(&s, &m, 2000.0, clicked + Duration::from_secs(3));
+        assert!(has(&b, OPEN_BUTTON) && !has(&b, "Đã mở"));
     }
 
     /// The settings targets of every hit in the scene, in order.
@@ -4898,4 +5029,36 @@ fn outside_card_keeps_its_height() {
         }
     }
     assert!(heights.iter().all(|h| *h == heights[0]), "{heights:?}");
+}
+
+const CHROME_NOTICE_TEXT: &str = "· ✓ đã vào Chrome";
+
+#[test]
+fn a_session_let_into_chrome_says_so_in_green_on_its_folder_line() {
+    let mut snap = snapshot(vec![finished("a"), finished("b")]);
+    snap.chrome_allowed.insert("a".to_string(), now());
+    let scene = render(&snap, &open()).scene;
+    let (folder, _) = text_cmd(card(&scene, "a"), &card::subtitle(&snap.sessions[0])).unwrap();
+    let (rect, color) = text_cmd(card(&scene, "a"), CHROME_NOTICE_TEXT).unwrap();
+    assert_eq!(*color, theme::solid(ThemeColor::Green));
+    assert_eq!(rect.y, folder.y);
+    assert!(rect.x > folder.x);
+    assert!(!texts(card(&scene, "b")).contains(&CHROME_NOTICE_TEXT));
+}
+
+#[test]
+fn a_long_branch_is_cut_and_the_chrome_notice_stays_whole() {
+    let mut s = finished("a");
+    s.branch = Some("x".repeat(120));
+    let mut snap = snapshot(vec![s]);
+    snap.chrome_allowed.insert("a".to_string(), now());
+    let scene = render(&snap, &open()).scene;
+    let node = card(&scene, "a");
+    let rest = card::subtitle(&snap.sessions[0]);
+    let (folder, _) = text_cmd(node, &rest).unwrap();
+    let (rect, _) = text_cmd(node, CHROME_NOTICE_TEXT).unwrap();
+    assert_eq!(rect.w, CHROME_NOTICE_TEXT.chars().count() as f64 * 7.0);
+    assert!(folder.w < rest.chars().count() as f64 * 7.0);
+    assert!(rect.x >= folder.x + folder.w);
+    assert!(rect.x + rect.w <= layout::CARD_INSET + layout::TEXT_W);
 }
