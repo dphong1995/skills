@@ -78,7 +78,7 @@ impl Store {
         // A watched job is an ordinary row (a tab shows it); only an unwatched job goes to `background`.
         let watched_job_live = bases.iter().any(|s| is_job(s) && !s.unwatched);
         let mut rest: Vec<Session> = Vec::new();
-        let mut job_pids: HashMap<String, i32> = HashMap::new();
+        let mut hidden_pids: HashMap<String, i32> = HashMap::new();
         let mut background: Vec<BackgroundRow> = Vec::new();
         let mut conversations: HashSet<String> = HashSet::new();
         for s in bases {
@@ -86,7 +86,7 @@ impl Store {
                 rest.push(s);
                 continue;
             }
-            job_pids.insert(s.id.clone(), s.pid);
+            hidden_pids.insert(s.id.clone(), s.pid);
             // Every live job keeps its lookup memo, found or not.
             conversations.insert(s.id.clone());
             if self.transcript_url(&s.id, &s.cwd, s.since).is_some() {
@@ -113,7 +113,7 @@ impl Store {
                         covered.contains(&s.id) && entries.iter().any(|a| a.session_id == s.id)
                     }))
         });
-        rest.retain(|s| match list {
+        let shown = |s: &Session| match list {
             // Only an interactive terminal session is ever hidden by the list: the CLI may not list the others.
             Some((entries, _))
                 if covered.contains(&s.id)
@@ -125,6 +125,14 @@ impl Store {
             _ => {
                 !(watched_job_live && s.kind.as_deref() != Some("bg") && s.parked_job_id.is_some())
             }
+        };
+        rest.retain(|s| {
+            let shown = shown(s);
+            if !shown {
+                // Its claude runs on, with its MCP servers.
+                hidden_pids.entry(s.id.clone()).or_insert(s.pid);
+            }
+            shown
         });
         // Newest start first: `since` moves on every busy/idle flip and would swap rows under the cursor.
         background.sort_by(|a, b| {
@@ -132,7 +140,7 @@ impl Store {
                 .cmp(&(std::cmp::Reverse(b.started), &b.job_id))
         });
         self.background = background;
-        self.job_pids = job_pids;
+        self.hidden_pids = hidden_pids;
         let mut list: Vec<Session> = Vec::new();
         for mut s in rest {
             let url = self.transcript_url(&s.id, &s.cwd, s.since);

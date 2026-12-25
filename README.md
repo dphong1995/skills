@@ -493,7 +493,8 @@ Khi nào widget không nhấn (bạn tự quyết trên hộp thoại):
   không được nhấn nữa, kể cả khi kết nối lạ đã đóng. Mọi hộp thoại đang mở lúc đó hoặc hiện ra trong 3 giây sau cũng
   được để bạn quyết.
 - Hộp thoại vẫn không đóng sau 3 lần nhấn: widget không nhấn hộp đó nữa; hộp thoại khác vẫn được nhấn.
-- `chrome-devtools-mcp` không thuộc phiên Claude nào mà widget biết.
+- `chrome-devtools-mcp` không thuộc phiên Claude nào mà widget biết. Phiên không có dòng riêng vì tab của nó đang mở một
+  job nền vẫn được tính là của Claude khi tiến trình còn chạy.
 - Đang chạy từ 2 Chrome trở lên và hộp thoại nằm trong cửa sổ của web app (không biết web app thuộc Chrome nào). Thanh
   báo tự động hoá trong cửa sổ đó cũng được để nguyên.
 - Chưa cấp quyền điều khiển máy (Accessibility).

@@ -225,8 +225,8 @@ pub struct Store {
     connections: HashMap<Service, ConnectionLine>,
     last_focused: Option<String>,
     pids: HashMap<String, i32>,
-    /// Live background jobs of the last refresh (job sessionId -> job pid): the ids their tool processes carry.
-    job_pids: HashMap<String, i32>,
+    /// Live claudes of the last refresh without a tab row (sessionId -> pid): unwatched background jobs and hidden viewers.
+    hidden_pids: HashMap<String, i32>,
     /// `claude agents --json` as last fetched with the files it was sent for; a failed fetch keeps it.
     agents: Option<(Vec<AgentEntry>, AgentsSent)>,
     /// The parsed, non-spare session files the last refresh saw, and those at the last fetch attempt.
@@ -326,7 +326,7 @@ impl Store {
             connections: HashMap::new(),
             last_focused: None,
             pids: HashMap::new(),
-            job_pids: HashMap::new(),
+            hidden_pids: HashMap::new(),
             agents: None,
             agent_keys: BTreeSet::new(),
             agents_tried: None,
@@ -581,10 +581,10 @@ impl Store {
             || since >= AGENTS_MIN_GAP && (self.agent_keys != tried.keys || since >= AGENTS_REFRESH)
     }
 
-    /// Live session id -> claude pid, as of the last refresh, plus every live unwatched background job's sessionId -> its pid (its
-    /// tool processes are tagged with the job's id).
+    /// Live session id -> claude pid, as of the last refresh, plus those without a row: unwatched background jobs and
+    /// hidden viewers (their tool and MCP processes run on).
     pub fn live_pids(&self) -> HashMap<String, i32> {
-        let mut pids = self.job_pids.clone();
+        let mut pids = self.hidden_pids.clone();
         pids.extend(self.pids.iter().map(|(k, v)| (k.clone(), *v)));
         pids
     }
