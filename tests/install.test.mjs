@@ -12,9 +12,10 @@ const legacy = JSON.parse(readFileSync(join(root, 'tests/fixtures/settings-legac
 const skillsFragment = JSON.parse(readFileSync(join(root, 'settings/skills.json'), 'utf8'));
 const guard = skillsFragment.hooks.PreToolUse[0];
 const chromeGroup = JSON.parse(readFileSync(join(root, 'settings/chrome-devtools.json'), 'utf8')).hooks.PreToolUse[0];
+const autoGroup = JSON.parse(readFileSync(join(root, 'settings/auto-approve.json'), 'utf8')).hooks.PermissionRequest[0];
 const chromeEntry = JSON.parse(readFileSync(join(root, 'mcp/chrome-devtools.json'), 'utf8'));
 const chromeBlock = readFileSync(join(root, 'claude-md/chrome-devtools.md'), 'utf8');
-const ITEMS = ['skills', 'subagent', 'vietnamese', 'compact', 'org-skills', 'chrome-devtools', 'cmux', 'hud', 'widget'];
+const ITEMS = ['skills', 'subagent', 'vietnamese', 'compact', 'org-skills', 'chrome-devtools', 'cmux', 'hud', 'widget', 'auto-approve'];
 
 function run(args, { home } = {}) {
   home ??= mkdtempSync(join(tmpdir(), 'skills-install-'));
@@ -91,12 +92,24 @@ test('only org-skills', () => {
   assert.deepEqual(ls(home).sort(), ['.skills-repo-selection', 'settings.json']);
 });
 
+test('only auto-approve', () => {
+  const home = mkdtempSync(join(tmpdir(), 'skills-install-'));
+  for (let i = 0; i < 2; i++) assert.equal(run(['--only', 'auto-approve'], { home }).code, 0);
+  assert.ok(existsSync(join(home, 'hooks/auto-approve.mjs')));
+  const s = settings(home);
+  assert.deepEqual(Object.keys(s.hooks), ['PermissionRequest']);
+  assert.equal(s.hooks.PermissionRequest.length, 1);
+  assert.equal(s.hooks.PermissionRequest[0].matcher, 'Bash');
+  assert.equal(s.hooks.PermissionRequest[0].hooks[0].command, 'node ~/.claude/hooks/auto-approve.mjs');
+  assert.ok(!existsSync(join(home, 'auto-approve/on')));
+});
+
 test('all', () => {
   const { code, stdout, home } = run(['--all']);
   assert.equal(code, 0);
   for (const n of ['cmux', 'hud']) assert.match(stdout, new RegExp(`would run: .*${n}`), n);
   assert.match(stdout, /widget skipped: no release pinned/);
-  assert.deepEqual(settings(home), { ...legacy, hooks: { ...legacy.hooks, PreToolUse: [guard, chromeGroup] } });
+  assert.deepEqual(settings(home), { ...legacy, hooks: { ...legacy.hooks, PreToolUse: [guard, chromeGroup], PermissionRequest: [autoGroup] } });
 });
 
 test('rerun does not duplicate', () => {

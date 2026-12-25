@@ -3,6 +3,7 @@
 mod support;
 
 mod agents;
+mod auto_approve;
 mod chrome_allow;
 mod closed_sessions;
 mod cmux;

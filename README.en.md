@@ -1,7 +1,7 @@
 # Claude Code skills — brainstorm-pro / ck-plan / cook / routing-bug-fixes-to-cook
 
 A personal Claude Code setup: four skills (design, plan, implement, bug-fix routing), the 19 subagents they
-dispatch, four hooks, one mod, always-on `CLAUDE.md` rule blocks and settings fragments. Plus three tools
+dispatch, five hooks, one mod, always-on `CLAUDE.md` rule blocks and settings fragments. Plus three tools
 that ship in the same repo: cmux settings, the OMC HUD and the ClaudeSessions macOS widget. The full
 documentation is in [README.md](README.md) (Vietnamese); this file covers installing.
 
@@ -26,12 +26,13 @@ The first `--update` after upgrading from the old installer has no remembered se
 | `cmux` | cmux settings (`cmux/install.sh`) | `~/.config/cmux/`, `~/Library/Application Support/com.cmuxterm.app/` | no |
 | `hud` | OMC HUD (`hud/install.sh`) | `~/.claude/hud/`, `~/.claude/settings.json` | no |
 | `widget` | ClaudeSessions widget: install the release pinned in `claude-sessions/release.lock` after verifying it (SHA-256, `codesign`, bundle id), then replace the running app; with no `release.lock` the widget is skipped (`widget: no release pinned`; needs macOS) | `~/Applications/ClaudeSessions.app` | no |
+| `auto-approve` | `auto-approve` `PermissionRequest` hook: approves the Bash prompts of `bypassPermissions` sessions, except an `rm` whose target is not plainly safe; its switch is off until you turn it on (`settings/auto-approve.json`) | `~/.claude/hooks/`, `~/.claude/settings.json` | no |
 
 Flags (a usage error exits with code 2 and installs nothing):
 
 - `bash install.sh --list`: print the items and exit.
 - `bash install.sh --only a,b`: install just these items (added to the remembered selection).
-- `bash install.sh --all`: install all 9 items.
+- `bash install.sh --all`: install all 10 items.
 - `bash install.sh --update`: reinstall the remembered selection.
 
 The selection is remembered in `~/.claude/.skills-repo-selection` (one item name per line). Unticking an item

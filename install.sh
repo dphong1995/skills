@@ -9,7 +9,7 @@ BACKUP="$DEST/backups/skills-install-$(date +%Y%m%d-%H%M%S)"
 SELECTION="$DEST/.skills-repo-selection"
 
 # Item table (parallel arrays, bash 3.2: no associative arrays). DEFAULTS: 1 = ticked in the menu.
-ITEMS=(skills subagent vietnamese compact org-skills chrome-devtools cmux hud widget)
+ITEMS=(skills subagent vietnamese compact org-skills chrome-devtools cmux hud widget auto-approve)
 DESCS=(
   "4 skills + 19 agents + web-pages and worktrees rules + todo tools (add subagent when you use cook)"
   "subagent-models rule + context-guard hook (recommended with cook)"
@@ -20,8 +20,9 @@ DESCS=(
   "cmux settings (cmux/install.sh)"
   "OMC HUD (hud/install.sh)"
   "ClaudeSessions widget (installs the release pinned in claude-sessions/release.lock after verifying it; needs macOS)"
+  "auto-approve hook for Bash prompts of bypass sessions (switch in the widget Settings, off until you turn it on)"
 )
-DEFAULTS=(1 0 0 0 0 0 0 0 0)
+DEFAULTS=(1 0 0 0 0 0 0 0 0 0)
 COUNT=${#ITEMS[@]}
 
 # Whether these files existed before this run: only those are worth a backup.
@@ -493,6 +494,11 @@ install_widget() {
   SUMMARY_SKIPPED="$SUMMARY_SKIPPED  widget: no release pinned"$'\n'
   WIDGET_MODE=skipped
   return 0
+}
+
+install_auto_approve() {
+  install_hook auto-approve.mjs
+  merge_settings auto-approve
 }
 
 print_list() {

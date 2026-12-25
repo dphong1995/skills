@@ -6,8 +6,8 @@ use crate::hits::Target;
 use crate::hotkey::{Hotkeys, Which};
 use crate::settings::BG_OPACITIES;
 use crate::settings_model::{
-    CheckState, PROMPT_KEY, SITE_KEY, SettingsAction, SettingsModel, chrome_line, email_key,
-    status_line, token_key,
+    CheckState, PROMPT_KEY, SITE_KEY, SettingsAction, SettingsModel, auto_approve_line,
+    chrome_line, email_key, status_line, token_key,
 };
 use crate::theme;
 use claude_sessions_core::credentials::Service;
@@ -79,6 +79,35 @@ fn row_label(c: &mut Canvas, y: f64, text: &str, color: ThemeColor) {
         text,
         ROW_FONT,
         theme::solid(color),
+        Align::Left,
+    );
+}
+
+/// A row's label, `label_w` wide, with its switch at the right end; `y` is the row's top.
+fn switch_row(c: &mut Canvas, y: f64, label: &str, label_w: f64, on: bool, action: SettingsAction) {
+    c.label(
+        Rect::new(INNER, y, label_w, ROW_H),
+        label,
+        ROW_FONT,
+        theme::solid(ThemeColor::Text),
+        Align::Left,
+    );
+    let (sw, sh) = (44.0, 26.0);
+    c.switch(
+        Rect::new(GROUP_W - INNER - sw, y + (ROW_H - sh) / 2.0, sw, sh),
+        on,
+        act(action),
+    );
+}
+
+/// The one-line status, `w` wide, in the row whose top is `y`.
+fn status_text(c: &mut Canvas, y: f64, w: f64, (status, color): (String, ThemeColor)) {
+    c.text(
+        Rect::new(INNER, y + (ROW_H - 14.0) / 2.0, w, 14.0),
+        &status,
+        theme::META_FONT,
+        theme::solid(color),
+        1,
         Align::Left,
     );
 }
@@ -161,12 +190,13 @@ fn appearance(v: &SettingsView) -> (Canvas, f64) {
             .collect(),
     );
     c.hairline(INNER, y + ROW_H, GROUP_W - 2.0 * INNER);
-    row_label(&mut c, y + ROW_H, "Âm thanh thông báo", ThemeColor::Text);
-    let (sw, sh) = (44.0, 26.0);
-    c.switch(
-        Rect::new(GROUP_W - INNER - sw, y + ROW_H + (ROW_H - sh) / 2.0, sw, sh),
+    switch_row(
+        &mut c,
+        y + ROW_H,
+        "Âm thanh thông báo",
+        200.0,
         !v.store.muted,
-        act(SettingsAction::ToggleMute),
+        SettingsAction::ToggleMute,
     );
     (c, TITLE_H + 2.0 * ROW_H)
 }
@@ -233,18 +263,45 @@ fn hotkeys(v: &SettingsView) -> (Canvas, f64) {
     (c, h)
 }
 
+/// The switch that lets bypass sessions run Bash without asking, and under it what it last did.
+fn claude(v: &SettingsView) -> (Canvas, f64) {
+    let mut c = Canvas::default();
+    section_title(&mut c, "CLAUDE");
+    group(&mut c, TITLE_H, 2.0 * ROW_H);
+    let y = TITLE_H;
+    // Wider than `row_label`'s 200 pt, which would cut this label.
+    switch_row(
+        &mut c,
+        y,
+        "Tự cho phép lệnh Bash khi bypass",
+        GROUP_W - 2.0 * INNER - 52.0,
+        v.store.auto_approve.on,
+        SettingsAction::ToggleAutoApprove,
+    );
+    let y = y + ROW_H;
+    c.hairline(INNER, y, GROUP_W - 2.0 * INNER);
+    status_text(
+        &mut c,
+        y,
+        GROUP_W - 2.0 * INNER,
+        auto_approve_line(v.model, v.store, v.clock),
+    );
+    (c, TITLE_H + 2.0 * ROW_H)
+}
+
 /// The switch that lets Claude into Chrome, and under it what it last did.
 fn chrome(v: &SettingsView) -> (Canvas, f64) {
     let mut c = Canvas::default();
     section_title(&mut c, "CHROME");
     group(&mut c, TITLE_H, 2.0 * ROW_H);
     let y = TITLE_H;
-    row_label(&mut c, y, "Tự nhấn Allow cho Claude", ThemeColor::Text);
-    let (sw, sh) = (44.0, 26.0);
-    c.switch(
-        Rect::new(GROUP_W - INNER - sw, y + (ROW_H - sh) / 2.0, sw, sh),
+    switch_row(
+        &mut c,
+        y,
+        "Tự nhấn Allow cho Claude",
+        200.0,
         v.store.chrome_auto_allow,
-        act(SettingsAction::ToggleChromeAllow),
+        SettingsAction::ToggleChromeAllow,
     );
     let y = y + ROW_H;
     c.hairline(INNER, y, GROUP_W - 2.0 * INNER);
@@ -269,15 +326,7 @@ fn chrome(v: &SettingsView) -> (Canvas, f64) {
         );
         status_w -= w + 8.0;
     }
-    let (status, color) = chrome_line(v.store, v.clock);
-    c.text(
-        Rect::new(INNER, y + (ROW_H - 14.0) / 2.0, status_w, 14.0),
-        &status,
-        theme::META_FONT,
-        theme::solid(color),
-        1,
-        Align::Left,
-    );
+    status_text(&mut c, y, status_w, chrome_line(v.store, v.clock));
     (c, TITLE_H + 2.0 * ROW_H)
 }
 
@@ -549,6 +598,7 @@ pub fn build(v: &SettingsView) -> Built {
     let sections = [
         ("settings-appearance", appearance(v)),
         ("settings-hotkeys", hotkeys(v)),
+        ("settings-claude", claude(v)),
         ("settings-chrome", chrome(v)),
         ("settings-prompt", prompt(v)),
         ("settings-connect", connect_title()),

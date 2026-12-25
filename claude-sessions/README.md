@@ -115,6 +115,28 @@ Giới hạn: process chạy riêng từ binary hệ thống (ví dụ `sleep 60
 
 ![Thẻ session sống với process](docs/images/40-procs-live-open.png)
 
+## Tự cho phép lệnh Bash khi bypass
+
+Công tắc `Tự cho phép lệnh Bash khi bypass` trong `Cài đặt`, nhóm `CLAUDE`. Khi công tắc bật, phiên đang chạy bypass (kể cả subagent) không còn dừng chờ bạn bấm khi Claude Code hỏi quyền chạy lệnh
+Bash. Phiên không bypass, tool khác `Bash`, `AskUserQuestion` và duyệt plan không bị đụng tới.
+
+- Lệnh có `rm`/`rmdir` chỉ được duyệt khi mọi đích đều an toàn rõ ràng, còn lại Claude Code hỏi như cũ; lệnh xoá bằng
+  cách khác (`find -delete`, script) không bị chặn. Luật đầy đủ ở [Settings và hook](../README.md#settings-và-hook).
+- Mặc định tắt. Việc duyệt do hook làm, nên vẫn chạy khi widget đã đóng.
+
+Dòng dưới công tắc cho biết đang tắt hay bật, lần duyệt gần nhất (giờ, thư mục, lệnh), và báo đỏ khi chưa cài hook hoặc
+không đổi được công tắc.
+
+Cần cài hook trước, từ thư mục repo:
+
+```bash
+bash install.sh --only auto-approve
+```
+
+Chi tiết hook và cách gỡ: [README gốc](../README.md#settings-và-hook).
+
+![Công tắc tự cho phép lệnh Bash](crates/claude-sessions/tests/snapshots/settings-auto-approve-on.png)
+
 ## Tự nhấn Allow cho Chrome
 
 Công tắc `Tự nhấn Allow cho Claude` trong `Cài đặt`, nhóm `CHROME` (mặc định tắt): widget nhấn `Allow` trên hộp thoại

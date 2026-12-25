@@ -6,7 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use claude_sessions_core::action::Action;
 use claude_sessions_core::agents::{self, AgentEntry, AgentsSent};
+use claude_sessions_core::auto_approve::AutoApprovePaths;
 use claude_sessions_core::bitbucket::{BitbucketClient, CredentialReloading};
 use claude_sessions_core::chrome_allow::{Mcp, claude_mcps, shim_candidates};
 use claude_sessions_core::closed_sessions::ClosedStore;
@@ -55,7 +56,7 @@ use crate::panels::PanelHost;
 use crate::settings::{self, Settings};
 use crate::settings_model::{
     ExternalKey, Job, NEED_TOKEN, SettingsAction, SettingsEffect, SettingsModel, apply, email_key,
-    external_key, note_field, submit_action,
+    external_key, note_field, submit_action, write_auto_approve,
 };
 use crate::views::settings::{SettingsView, WIDTH as SETTINGS_WIDTH};
 use crate::{connect, drag, fields, focus, keyboard_mode, placement};
@@ -110,6 +111,8 @@ pub struct AppState {
     fixture: Option<Fixture>,
     saved: Settings,
     pr_prompt: String,
+    /// The auto-approve switch files: `~/.claude` on a live run, the root under `CLAUDE_SESSIONS_ROOT`, `None` for a fixture.
+    auto_approve: Option<AutoApprovePaths>,
     credentials: Option<Receiver<Credentials>>,
     /// A real run: not a fixture and not `CLAUDE_SESSIONS_ROOT`. Only a live run reads or writes the Keychain.
     live: bool,
@@ -184,40 +187,34 @@ fn load_fixture() -> Option<Fixture> {
 /// The store of a live run: `CLAUDE_SESSIONS_ROOT` holds `sessions/`, `projects/` and `tasks/` and turns off the quota;
 /// otherwise the paths are `~/.claude/...` with the OMC quota cache and the saved closed list.
 fn make_store(root: Option<PathBuf>) -> Store {
-    match root {
-        Some(root) => Store::new(
-            Paths {
-                sessions: root.join("sessions"),
-                projects: root.join("projects"),
-                tasks: root.join("tasks"),
-            },
-            StoreOptions {
-                start_hidden: true,
-                is_running: Some(Box::new(process::is_running)),
-                ..StoreOptions::default()
-            },
-        ),
-        None => {
-            let claude = home().join(".claude");
-            Store::new(
-                Paths {
-                    sessions: claude.join("sessions"),
-                    projects: claude.join("projects"),
-                    tasks: claude.join("tasks"),
-                },
-                StoreOptions {
-                    start_hidden: true,
-                    quota: Some(QuotaReader::new(
-                        claude.join("plugins/oh-my-claudecode/.usage-cache-anthropic.json"),
-                    )),
-                    closed_store: UserDefaultsStore::new(None)
-                        .map(|kv| ClosedStore::new(Box::new(kv))),
-                    is_running: Some(Box::new(process::is_running)),
-                    ..StoreOptions::default()
-                },
-            )
-        }
-    }
+    let claude = claude_dir(root.as_deref());
+    let paths = Paths {
+        sessions: claude.join("sessions"),
+        projects: claude.join("projects"),
+        tasks: claude.join("tasks"),
+    };
+    let options = match root {
+        Some(_) => StoreOptions {
+            start_hidden: true,
+            is_running: Some(Box::new(process::is_running)),
+            ..StoreOptions::default()
+        },
+        None => StoreOptions {
+            start_hidden: true,
+            quota: Some(QuotaReader::new(
+                claude.join("plugins/oh-my-claudecode/.usage-cache-anthropic.json"),
+            )),
+            closed_store: UserDefaultsStore::new(None).map(|kv| ClosedStore::new(Box::new(kv))),
+            is_running: Some(Box::new(process::is_running)),
+            ..StoreOptions::default()
+        },
+    };
+    Store::new(paths, options)
+}
+
+/// The Claude config directory: `CLAUDE_SESSIONS_ROOT` when set (`root`), else `~/.claude`.
+fn claude_dir(root: Option<&Path>) -> PathBuf {
+    root.map_or_else(|| home().join(".claude"), Path::to_path_buf)
 }
 
 /// Reads the Keychain on a worker thread (it spawns `security`); the tick picks the result up.
@@ -513,6 +510,7 @@ impl AppState {
         }
         if self.settings.is_some() {
             self.check_accessibility();
+            self.read_auto_approve();
         }
         if self.settings.as_ref().is_some_and(|w| {
             let key = external_key(
@@ -607,6 +605,25 @@ impl AppState {
             self.procscan = None;
             self.store.set_procs(ProcTable::default());
         }
+    }
+
+    /// Takes the auto-approve files into the store.
+    fn read_auto_approve(&mut self) {
+        if let Some(paths) = &self.auto_approve {
+            self.store.auto_approve = paths.read();
+        }
+    }
+
+    /// Writes the auto-approve switch and shows what the files then say.
+    fn set_auto_approve(&mut self, on: bool) {
+        match &self.auto_approve {
+            Some(paths) => {
+                let model = self.settings.as_mut().map(|w| &mut w.model);
+                write_auto_approve(model, &mut self.store, paths, on);
+            }
+            None => self.store.auto_approve.on = on,
+        }
+        self.render_settings();
     }
 
     /// Whether the Accessibility permission is missing, asked only while the switch is on: off means no AX call.
@@ -1086,6 +1103,7 @@ fn open_settings(weak: &WeakState, focus: Option<Service>, screen: Rect) {
                 previous_app,
             });
             s.check_accessibility();
+            s.read_auto_approve();
             s.render_settings();
             if let Some(w) = &s.settings {
                 let f = w.window.frame();
@@ -1236,6 +1254,9 @@ fn run_settings_effect(weak: &WeakState, effect: SettingsEffect) {
             if let Ok(url) = Url::parse(Service::TOKEN_PAGE) {
                 workspace::open_https(&url);
             }
+        }
+        SettingsEffect::SetAutoApprove(on) => {
+            with_state(weak, |s| s.set_auto_approve(on));
         }
         SettingsEffect::RequestAccessibility => ax::request_trust(),
         SettingsEffect::OpenAccessibility => open_accessibility_pane(),
@@ -2035,6 +2056,7 @@ fn start() -> Running {
     let fixture_free = fixture.is_none();
     let root = std::env::var_os("CLAUDE_SESSIONS_ROOT").map(PathBuf::from);
     let live = fixture.is_none() && root.is_none();
+    let auto_approve = fixture_free.then(|| AutoApprovePaths::under(&claude_dir(root.as_deref())));
     let kv = UserDefaultsStore::new(None).expect("UserDefaults on the main thread");
     let mut store = match &fixture {
         Some(_) => make_store(Some(std::env::temp_dir().join("claude-sessions-no-root"))),
@@ -2073,6 +2095,7 @@ fn start() -> Running {
         saved,
         credentials: live.then(read_credentials),
         live,
+        auto_approve,
         bitbucket_client: None,
         jira_client: None,
         kv,

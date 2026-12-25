@@ -11,6 +11,7 @@ use self::links::{ButtonEntry, buttons, help, menu};
 pub use self::links::{PR_LIST_MAX, display_status, link_text, pr_item, pr_tone};
 pub use self::model::*;
 use crate::agents::{AgentEntry, AgentKey, AgentsSent};
+use crate::auto_approve::AutoApprove;
 use crate::chrome_allow::{LastKind, LastPress, Outcome};
 use crate::closed_sessions::{ClosedSession, ClosedSessions, ClosedStore};
 use crate::credentials::{ConnectionState, Service};
@@ -195,6 +196,8 @@ pub struct Store {
     /// The Jira site the user typed in the Settings window; wins over the learned one.
     pub jira_site: Option<String>,
     pub pr_last_success: Option<SystemTime>,
+    /// The `CLAUDE` group of the Settings window, read from files while the window is open.
+    pub auto_approve: AutoApprove,
     /// The saved switch: press `Allow` on Chrome's remote debugging dialog for Claude.
     pub chrome_auto_allow: bool,
     pub chrome_last: Option<LastPress>,
@@ -313,6 +316,7 @@ impl Store {
             jira_projects: HashMap::new(),
             jira_site: None,
             pr_last_success: None,
+            auto_approve: AutoApprove::default(),
             chrome_auto_allow: false,
             chrome_last: None,
             chrome_no_permission: false,

@@ -6,7 +6,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::SystemTime;
 
 use crate::hotkey::Which;
+use claude_sessions_core::auto_approve::{AutoApprove, AutoApprovePaths};
 use claude_sessions_core::chrome_allow::{LastKind, LastPress};
+use claude_sessions_core::closed_sessions::folder;
 use claude_sessions_core::credentials::Service;
 use claude_sessions_core::pull_requests::DEFAULT_PROMPT;
 use claude_sessions_core::scene::ThemeColor;
@@ -22,11 +24,12 @@ const EMAIL_PREFIX: &str = "settings.email.";
 const TOKEN_PREFIX: &str = "settings.token.";
 
 /// What the window shows that changes on its own: per service, its connection line and account, the failed hotkeys, and
-/// the `CHROME` group (switch, last press, missing permission, the button just clicked).
+/// the `CHROME` group (switch, last press, missing permission, the button just clicked), and the `CLAUDE` group (files, failed write).
 pub type ExternalKey = (
     Vec<(ConnectionLine, Option<String>)>,
     BTreeSet<&'static str>,
     (bool, Option<LastPress>, bool, bool),
+    (AutoApprove, bool),
 );
 
 /// How long the Accessibility button reads `Đã mở` after a click.
@@ -197,6 +200,8 @@ pub struct SettingsModel {
     pub bitbucket: ServiceForm,
     /// When the Accessibility button was last clicked.
     pub accessibility_opened: Option<SystemTime>,
+    /// The last write of the auto-approve switch from this window failed.
+    pub auto_approve_failed: bool,
 }
 
 impl SettingsModel {
@@ -210,6 +215,7 @@ impl SettingsModel {
             jira: ServiceForm::new(email(Service::Jira)),
             bitbucket: ServiceForm::new(email(Service::Bitbucket)),
             accessibility_opened: None,
+            auto_approve_failed: false,
         }
     }
 
@@ -269,6 +275,7 @@ impl SettingsModel {
 pub enum SettingsAction {
     SetOpacity(f64),
     ToggleMute,
+    ToggleAutoApprove,
     ToggleChromeAllow,
     OpenAccessibility,
     PickHotkey(Which),
@@ -304,6 +311,8 @@ pub enum SettingsEffect {
     },
     OpenTokenPage,
     CloseWindow,
+    /// Creates or removes the auto-approve switch file.
+    SetAutoApprove(bool),
     /// Shows the macOS prompt for the Accessibility permission.
     RequestAccessibility,
     /// Opens the Accessibility pane of System Settings.
@@ -326,6 +335,8 @@ pub fn apply(
             store.muted = !store.muted;
             vec![SettingsEffect::Persist]
         }
+        // The store follows the file: the app writes it and reads it back.
+        A::ToggleAutoApprove => vec![SettingsEffect::SetAutoApprove(!store.auto_approve.on)],
         A::ToggleChromeAllow => {
             store.chrome_auto_allow = !store.chrome_auto_allow;
             let mut effects = vec![SettingsEffect::Persist];
@@ -467,6 +478,52 @@ pub fn status_line(model: &SettingsModel, store: &Store, service: Service) -> (S
     (store.connection_status(service), color)
 }
 
+/// Writes the auto-approve switch, notes a failure on the window's model and takes what the files then say.
+pub fn write_auto_approve(
+    model: Option<&mut SettingsModel>,
+    store: &mut Store,
+    paths: &AutoApprovePaths,
+    on: bool,
+) {
+    let written = paths.set(on);
+    if let Err(e) = &written {
+        eprintln!("auto-approve switch: {e}");
+    }
+    if let Some(model) = model {
+        model.auto_approve_failed = written.is_err();
+    }
+    store.auto_approve = paths.read();
+}
+
+/// The status line under the auto-approve switch and its colour; `clock` gives the local `HH:MM`.
+pub fn auto_approve_line(
+    model: &SettingsModel,
+    store: &Store,
+    clock: &dyn Fn(SystemTime) -> String,
+) -> (String, ThemeColor) {
+    let quiet = |text: &str| (text.to_string(), ThemeColor::TextSecondary);
+    let red = |text: &str| (text.to_string(), ThemeColor::Red);
+    let state = &store.auto_approve;
+    if model.auto_approve_failed {
+        return red("Không đổi được công tắc");
+    }
+    if !state.on {
+        return quiet("Claude vẫn chờ bạn duyệt");
+    }
+    if !state.hook_installed {
+        return red("Chưa cài hook: bash install.sh --only auto-approve");
+    }
+    let Some(last) = &state.last else {
+        return quiet("Đang bật");
+    };
+    quiet(&format!(
+        "Lần cuối: {}, {} · {}",
+        clock(last.at),
+        folder(&last.cwd),
+        last.command
+    ))
+}
+
 /// The status line under the Chrome switch and its colour; `clock` gives the local `HH:MM`.
 pub fn chrome_line(store: &Store, clock: &dyn Fn(SystemTime) -> String) -> (String, ThemeColor) {
     let quiet = |text: &str| (text.to_string(), ThemeColor::TextSecondary);
@@ -514,5 +571,6 @@ pub fn external_key(
         store.chrome_no_permission,
         model.just_opened(now),
     );
-    (lines, failed.clone(), chrome)
+    let claude = (store.auto_approve.clone(), model.auto_approve_failed);
+    (lines, failed.clone(), chrome, claude)
 }

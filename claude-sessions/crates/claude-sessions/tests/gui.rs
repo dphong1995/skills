@@ -349,6 +349,7 @@ fn settings_states() -> Result<(), String> {
     use claude_sessions::hotkey::Hotkeys;
     use claude_sessions::settings_model::{CheckState, SettingsModel};
     use claude_sessions::views::settings::{SettingsView, build as build_settings};
+    use claude_sessions_core::auto_approve::{AutoApprove, LastApproval};
     use claude_sessions_core::chrome_allow::{LastKind, LastPress};
     use claude_sessions_core::credentials::Service::{Bitbucket, Jira};
     use claude_sessions_core::kv::MemoryStore;
@@ -380,7 +381,7 @@ fn settings_states() -> Result<(), String> {
         s
     };
     type Tweak = fn(&mut Store, &mut SettingsModel, &mut Hotkeys);
-    let cases: [(&str, bool, Appearance, Tweak); 9] = [
+    let cases: [(&str, bool, Appearance, Tweak); 11] = [
         ("settings-default", true, Appearance::Dark, |_, _, _| {}),
         ("settings-checking", true, Appearance::Dark, |_, m, _| {
             m.jira.check = CheckState::Checking;
@@ -401,6 +402,30 @@ fn settings_states() -> Result<(), String> {
         ),
         ("settings-no-token", false, Appearance::Dark, |_, _, _| {}),
         ("settings-light", true, Appearance::Light, |_, _, _| {}),
+        (
+            "settings-auto-approve-on",
+            true,
+            Appearance::Dark,
+            |s, _, _| {
+                s.auto_approve = AutoApprove {
+                    on: true,
+                    hook_installed: true,
+                    last: Some(LastApproval {
+                        at: fixed_now(),
+                        command:
+                            "grep -rn \"x/${\" claude-sessions/crates --include=*.rs | head -40"
+                                .into(),
+                        cwd: "/Users/ban/skills-repo".into(),
+                    }),
+                };
+            },
+        ),
+        (
+            "settings-auto-approve-no-hook",
+            true,
+            Appearance::Dark,
+            |s, _, _| s.auto_approve.on = true,
+        ),
         ("settings-chrome-on", true, Appearance::Dark, |s, _, _| {
             s.chrome_auto_allow = true;
             s.chrome_last = Some(LastPress {

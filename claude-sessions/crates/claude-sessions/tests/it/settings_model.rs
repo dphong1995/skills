@@ -3,6 +3,7 @@
 use claude_sessions::hotkey::Which;
 use claude_sessions::settings::{self, BG_OPACITIES};
 use claude_sessions::settings_model::*;
+use claude_sessions_core::auto_approve::{AutoApprovePaths, LastApproval};
 use claude_sessions_core::chrome_allow::{LastKind, LastPress};
 use claude_sessions_core::credentials::Service::{Bitbucket, Jira};
 use claude_sessions_core::kv::{KeyValueStore, MemoryStore};
@@ -940,6 +941,68 @@ fn the_chrome_switch_flips_the_store_and_persists() {
     );
     assert_eq!(e, vec![SettingsEffect::Persist]);
     assert!(!s.chrome_auto_allow);
+}
+
+#[test]
+fn toggling_auto_approve_asks_the_app_to_write() {
+    let (_d, mut s, mut m) = setup();
+    for on in [false, true] {
+        s.auto_approve.on = on;
+        let effects = apply(
+            &mut m,
+            &mut s,
+            SettingsAction::ToggleAutoApprove,
+            SystemTime::now(),
+        );
+        assert_eq!(effects, [SettingsEffect::SetAutoApprove(!on)]);
+        // The switch moves only once the file is written.
+        assert_eq!(s.auto_approve.on, on);
+    }
+}
+
+#[test]
+fn external_key_changes_with_the_auto_approve_files() {
+    let (_d, mut s, mut m) = setup();
+    let none = std::collections::BTreeSet::new();
+    let now = SystemTime::now();
+    let mut seen = vec![external_key(&s, &m, &none, now)];
+    let mut changed = |s: &Store, m: &SettingsModel| {
+        let key = external_key(s, m, &none, now);
+        assert_ne!(Some(&key), seen.last());
+        seen.push(key);
+    };
+    s.auto_approve.on = true;
+    changed(&s, &m);
+    s.auto_approve.hook_installed = true;
+    changed(&s, &m);
+    s.auto_approve.last = Some(LastApproval {
+        at: now,
+        command: "ls".into(),
+        cwd: "/x".into(),
+    });
+    changed(&s, &m);
+    m.auto_approve_failed = true;
+    changed(&s, &m);
+}
+
+#[test]
+fn a_failed_switch_write_stays_shown_until_one_succeeds() {
+    let (dir, mut s, mut m) = setup();
+    let paths = AutoApprovePaths::under(dir.path());
+    let line = |m: &SettingsModel, s: &Store| auto_approve_line(m, s, &|_| String::new());
+    let failed = ("Không đổi được công tắc".to_string(), ThemeColor::Red);
+    // A file where the directory should be: the switch file cannot be created.
+    std::fs::write(&paths.dir, "").unwrap();
+    write_auto_approve(Some(&mut m), &mut s, &paths, true);
+    assert!(!s.auto_approve.on);
+    assert_eq!(line(&m, &s), failed);
+    // What the tick does.
+    s.auto_approve = paths.read();
+    assert_eq!(line(&m, &s), failed);
+    std::fs::remove_file(&paths.dir).unwrap();
+    write_auto_approve(Some(&mut m), &mut s, &paths, true);
+    assert!(s.auto_approve.on);
+    assert_ne!(line(&m, &s), failed);
 }
 
 #[test]

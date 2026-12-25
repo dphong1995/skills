@@ -4240,6 +4240,7 @@ mod settings_view {
     use claude_sessions::theme;
     use claude_sessions::views::Built;
     use claude_sessions::views::settings::{SettingsView, WIDTH, build};
+    use claude_sessions_core::auto_approve::{AutoApprove, LastApproval};
     use claude_sessions_core::chrome_allow::{LastKind, LastPress};
     use claude_sessions_core::credentials::Service::{Bitbucket, Jira};
     use claude_sessions_core::kv::MemoryStore;
@@ -4282,8 +4283,13 @@ mod settings_view {
 
     /// The `CHROME` group's texts with their colours.
     fn chrome_texts(b: &Built) -> Vec<(String, Color)> {
-        let node = b.scene.nodes.iter().find(|n| n.key.0 == "settings-chrome");
-        node.expect("no CHROME group")
+        group_texts(b, "settings-chrome")
+    }
+
+    /// A group's texts with their colours.
+    fn group_texts(b: &Built, key: &str) -> Vec<(String, Color)> {
+        let node = b.scene.nodes.iter().find(|n| n.key.0 == key);
+        node.unwrap_or_else(|| panic!("no group {key}"))
             .cmds
             .iter()
             .filter_map(|c| match c {
@@ -4294,14 +4300,82 @@ mod settings_view {
     }
 
     #[test]
-    fn chrome_group_follows_the_hotkeys_and_has_the_switch() {
+    fn claude_group_sits_above_chrome_and_has_the_switch() {
         let dir = tempfile::tempdir().unwrap();
         let s = store(dir.path());
         let m = SettingsModel::new(&s, DEFAULT_PROMPT, true);
         let b = built(&s, &m, 2000.0);
         let keys: Vec<&str> = b.scene.nodes.iter().map(|n| n.key.0.as_str()).collect();
         let at = |k: &str| keys.iter().position(|x| *x == k).unwrap();
-        assert_eq!(at("settings-chrome"), at("settings-hotkeys") + 1);
+        assert_eq!(at("settings-claude"), at("settings-hotkeys") + 1);
+        assert_eq!(at("settings-chrome"), at("settings-claude") + 1);
+        let texts = group_texts(&b, "settings-claude");
+        for want in ["CLAUDE", "Tự cho phép lệnh Bash khi bypass"] {
+            assert!(texts.iter().any(|t| t.0 == want), "no {want} in {texts:?}");
+        }
+        assert!(actions(&b).contains(&SettingsAction::ToggleAutoApprove));
+    }
+
+    #[test]
+    fn auto_approve_line_says_what_happened() {
+        use ThemeColor::{Red, TextSecondary};
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store(dir.path());
+        let mut m = SettingsModel::new(&s, DEFAULT_PROMPT, true);
+        let last = |cwd: &str| {
+            Some(LastApproval {
+                at: SystemTime::UNIX_EPOCH,
+                command: "grep -n a b".into(),
+                cwd: cwd.into(),
+            })
+        };
+        let state = |on, hook_installed, last, failed| {
+            let state = AutoApprove {
+                on,
+                hook_installed,
+                last,
+            };
+            (state, failed)
+        };
+        let off = "Claude vẫn chờ bạn duyệt";
+        let no_hook = "Chưa cài hook: bash install.sh --only auto-approve";
+        let not_written = "Không đổi được công tắc";
+        let repo = last("/x/skills-repo");
+        let cases = [
+            (state(false, false, repo.clone(), false), off, TextSecondary),
+            (state(true, false, repo.clone(), false), no_hook, Red),
+            (state(true, true, None, false), "Đang bật", TextSecondary),
+            (
+                state(true, true, repo.clone(), false),
+                "Lần cuối: 11:02, skills-repo · grep -n a b",
+                TextSecondary,
+            ),
+            (
+                state(true, true, last("/"), false),
+                "Lần cuối: 11:02, / · grep -n a b",
+                TextSecondary,
+            ),
+            (state(false, true, None, true), not_written, Red),
+            (state(true, false, repo, true), not_written, Red),
+        ];
+        for ((auto_approve, failed), line, color) in cases {
+            s.auto_approve = auto_approve;
+            m.auto_approve_failed = failed;
+            let b = built(&s, &m, 2000.0);
+            let texts = group_texts(&b, "settings-claude");
+            assert!(
+                texts.contains(&(line.to_string(), theme::solid(color))),
+                "no {line} in {texts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn chrome_group_has_the_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let m = SettingsModel::new(&s, DEFAULT_PROMPT, true);
+        let b = built(&s, &m, 2000.0);
         let texts = chrome_texts(&b);
         for want in ["CHROME", "Tự nhấn Allow cho Claude"] {
             assert!(texts.iter().any(|t| t.0 == want), "no {want} in {texts:?}");

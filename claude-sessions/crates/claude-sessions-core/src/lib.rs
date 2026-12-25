@@ -3,6 +3,7 @@
 
 pub mod action;
 pub mod agents;
+pub mod auto_approve;
 pub mod basic_auth_http;
 pub mod bitbucket;
 pub mod chrome_allow;

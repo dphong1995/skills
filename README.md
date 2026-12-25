@@ -26,12 +26,13 @@ Lần `--update` đầu tiên sau khi nâng cấp từ bộ cài cũ chưa có f
 | `cmux` | settings của cmux (`cmux/install.sh`) | `~/.config/cmux/`, `~/Library/Application Support/com.cmuxterm.app/` | không |
 | `hud` | OMC HUD (`hud/install.sh`) | `~/.claude/hud/`, `~/.claude/settings.json` | không |
 | `widget` | widget ClaudeSessions: cài bản release ghim trong `claude-sessions/release.lock` sau khi kiểm (SHA-256, `codesign`, bundle id) rồi thay app đang chạy; chưa có `release.lock` thì bỏ qua widget, báo `widget: no release pinned` (cần macOS) | `~/Applications/ClaudeSessions.app` | không |
+| `auto-approve` | hook `PermissionRequest` `auto-approve`: tự duyệt lệnh Bash của phiên bypass, công tắc mặc định tắt (xem "Settings và hook") | `~/.claude/hooks/`, `~/.claude/settings.json` | không |
 
 Cờ dòng lệnh (lỗi cách dùng thoát với mã 2 và không cài gì):
 
 - `bash install.sh --list`: in các mục rồi thoát.
 - `bash install.sh --only a,b`: cài đúng các mục này (cộng vào lựa chọn đã nhớ).
-- `bash install.sh --all`: cài cả 9 mục.
+- `bash install.sh --all`: cài cả 10 mục.
 - `bash install.sh --update`: cài lại lựa chọn đã nhớ.
 
 Lựa chọn được nhớ trong `~/.claude/.skills-repo-selection` (mỗi dòng một tên mục). Bỏ tick một mục ở lần
@@ -137,6 +138,24 @@ nguyên, file cũ được sao lưu trước. Chạy lại `install.sh` không t
   `chrome-devtools`) chạy `hooks/chrome-no-focus.mjs`: ép `new_page` mở ở nền (`background: true`) và `select_page`
   không kéo tab lên trước (`bringToFront: false`), để Chrome không giành focus. Tắt bằng `/hooks` hoặc xoá nhóm hook đó
   trong `~/.claude/settings.json`, và phải xoá luôn khỏi `settings/chrome-devtools.json` của repo.
+- Mục `auto-approve` (`settings/auto-approve.json`), hook `PermissionRequest` (matcher `Bash`, timeout 10 giây) chạy
+  `hooks/auto-approve.mjs`: khi công tắc bật, phiên đang chạy bypass (kể cả subagent) không còn dừng chờ bạn bấm khi Claude
+  Code hỏi quyền chạy lệnh Bash; hook cũng trả lời luôn yêu cầu đó trong Feed của cmux để không phải chờ hook của cmux.
+  Công tắc **mặc định tắt**: là file `~/.claude/auto-approve/on` (có file là bật), bật/tắt trong `Cài đặt` của widget; cài mục
+  này không tạo file đó. Lần duyệt gần nhất được ghi vào `~/.claude/auto-approve/last.json`.
+  Luật `rm`: lệnh không có chữ `rm`/`rmdir` đứng riêng (không phân biệt hoa thường) thì duyệt. Có thì chỉ duyệt khi mọi
+  đích là đường dẫn đầy đủ (`/…` hoặc `~/…`), không có `..`, biến, backtick, `\`, `{}`; `*`/`?` chỉ ở phần cuối; nằm trong
+  `/private/tmp` hoặc `/tmp` (không phải chính nó, cũng không phải thư mục `.git`), hoặc sâu ít nhất 2 cấp dưới nhà
+  (`~/a/b`) và không thuộc `~/Library`, thư mục ẩn của nhà. Ngoài `/tmp`, đường dẫn có phần nào tên `.git`, hoặc phần
+  cuối là glob có thể khớp `.git` (`.*`, `.g*`, `*.git`, `?git`; `*` trơn thì được), đều bị hỏi. Đích không đọc được thì
+  Claude Code hỏi như cũ, cũng như khi lệnh có `rm` kèm `xargs`, `gxargs`, `parallel`, `gparallel`, `watch`, `eval`, `ssh`,
+  `fd`/`fdfind` (mọi dạng), `env -S`/`--split-string`, hoặc đích `~/…` trong lệnh có đổi `HOME` (gán, `+=`, `read`,
+  `for`, `unset`).
+  Lệnh xoá bằng cách khác (`find -delete`, script)
+  không bị luật này chặn. Phiên không bypass, tool khác `Bash`, `AskUserQuestion` và duyệt plan không bị đụng tới.
+  Phiên đang mở lúc cài có thể chưa nhận hook: vẫn bị hỏi thì mở lại phiên.
+  Gỡ: xoá `~/.claude/hooks/auto-approve.mjs`, nhóm hook của nó trong `~/.claude/settings.json`, thư mục
+  `~/.claude/auto-approve` và dòng `auto-approve` trong `~/.claude/.skills-repo-selection`.
 - Mục `org-skills` (`settings/org-skills.json`), `"skillOverrides"`: tắt 38 skill `anthropic-skills:*` của org không dùng cho code (marketing, sales,
   RFP, regulatory, ...), vì danh sách skill được nhét vào context của mọi agent; danh sách rút từ khoảng
   30k xuống khoảng 21k ký tự, tức khoảng 2,3k token mỗi lượt gọi.
@@ -190,15 +209,15 @@ skills/
 
 agents/               19 subagent definition mà cook/ck-plan gọi tới; tất cả đều chặn tool `Artifact` (`disallowedTools`)
 
-hooks/                reply-language.mjs (Stop), subagent-context-guard.mjs (PostToolUse), guard-commit-tree.mjs (PreToolUse), chrome-no-focus.mjs (PreToolUse) và `tests/` của hook
+hooks/                reply-language.mjs (Stop), subagent-context-guard.mjs (PostToolUse), guard-commit-tree.mjs (PreToolUse), chrome-no-focus.mjs (PreToolUse), auto-approve.mjs (PermissionRequest) và `tests/` của hook
                       (xem mục Settings và hook bên trên)
 
 mods/                 main-context-compact: mod tự compact context của main thread (xem mục Settings và hook)
 
 claude-md/            Khối quy tắc luôn bật, install.sh giữ trong ~/.claude/CLAUDE.md (xem mục bên trên)
 
-settings/             6 mảnh settings, mỗi mục một file: skills.json, subagent.json, vietnamese.json,
-                      compact.json, org-skills.json, chrome-devtools.json (xem mục Settings và hook)
+settings/             7 mảnh settings, mỗi mục một file: skills.json, subagent.json, vietnamese.json,
+                      compact.json, org-skills.json, chrome-devtools.json, auto-approve.json (xem mục Settings và hook)
 
 mcp/                  Entry MCP mà install.sh đăng ký qua `claude mcp`: chrome-devtools.json
 
@@ -357,7 +376,7 @@ widget nổi luôn nằm trên cùng, kể cả trên app toàn màn hình (YouT
 - PR có sự kiện mới (bình luận mới, thêm duyệt, thêm yêu cầu sửa, merge, đóng) thì widget tự mở 5 giây và kêu: bình luận, yêu cầu sửa, đóng kêu `Funk`; duyệt, merge kêu `Glass` (`Funk` ưu tiên). CodeRabbit review xong cũng là một sự kiện, kêu một lần cho mỗi lượt review: có góp ý hoặc lỗi kêu `Funk`, sạch hoặc đã duyệt kêu `Glass`; bình luận của CodeRabbit không kêu; review đã xong sẵn lúc widget mới thấy PR thì không kêu. Hỏi Bitbucket mỗi 45 giây (và ngay khi session có PR mới hoặc đổi repo, đổi nhánh); trạng thái CodeRabbit còn thiếu của commit mới (10 phút đầu) được hỏi mỗi lượt, sau đó tối đa 5 phút một lần (`đang review` vẫn hỏi mỗi lượt). Khi PR còn mở và còn thread CodeRabbit chưa xong, bình luận được đọc lại tối đa 5 phút một lần (CodeRabbit sửa bình luận thành `Addressed` mà `comment_count` không đổi; không áp dụng khi status còn `đang review`). `đã duyệt` được thấy mỗi lượt qua tài khoản CodeRabbit trong `participants`; PR còn mở mà CodeRabbit đã review xong (`N góp ý` / `xong`) thì trạng thái vẫn được hỏi lại tối đa 5 phút một lần, để thấy lỗi về sau; pipeline (build status không phải của CodeRabbit) trên commit mới nhất còn đang chạy hoặc đang lỗi thì status được hỏi lại tối đa 5 phút một lần, cả khi CodeRabbit đã xong. Quá 300 giây không lấy được danh sách PR đang mở của workspace nào (ví dụ mất VPN) thì mỗi dòng thêm `cũ <thời gian>` tính từ lần thành công cuối.
 - Nút `Nhờ Claude` ở bên phải mỗi mục PR đang mở gõ prompt vào pane cmux của session, khi session đang `xong`, `chờ N agent nền`, `chờ agent nền` hoặc `chờ lệnh nền` và chạy trong cmux; nếu không thì nút bị làm mờ (không bấm được) với gợi ý `Chỉ gửi được khi Claude đã xong lượt`, và beep chỉ còn khi trạng thái đổi giữa lúc vẽ và lúc bấm, không gõ gì. Prompt mặc định: `Đọc các bình luận chưa xử lý và kết quả pipeline của PR {url}, sửa code theo đó, push, rồi trả lời từng bình luận.` (`{url}` = link PR, `{id}` = số PR; xuống dòng đổi thành dấu cách). Ô nhập đang gõ dở được xoá trước như `Từ chối…` (Ctrl-Y trong Claude khôi phục). PR đã đóng không có nút.
 - Phản hồi khi bấm: mọi nút gửi (`Nhờ Claude`, `Nhắc duyệt`, `Cho phép`, `Từ chối`, `Trả lời…`, `Dừng`, `Mở lại`) tự hiện trạng thái ngay trên nút: `Đang gửi…` (nút bị khoá), rồi `Đã gửi ✓` hoặc `Lỗi — bấm thử lại` trong 3 giây rồi về như cũ; nút icon dùng vòng quay, dấu tích, nền đỏ; `Mở lại` hiện `Đang mở…` / `Lỗi — đã copy lệnh` ở cuối dòng. Khối duyệt hoặc `Nhắc duyệt` đã biến mất thì một dòng `Đã gửi ✓` thế chỗ 3 giây. Đang gửi dở thì mọi lần gửi khác tới cùng session đều bị bỏ qua (beep); gửi quá 15 giây tính là lỗi.
-- Cửa sổ `Cài đặt` (chuột phải → `Cài đặt…`, hoặc ⌘, khi widget đang nhận bàn phím): một trang cuộn bằng kính, kiểu Cài đặt iOS, gom mọi tuỳ chỉnh thành bốn nhóm. `GIAO DIỆN`: `Độ đậm nền` (các mức như trên) và công tắc `Âm thanh thông báo`. `PHÍM TẮT`: `Mở widget` và `Nhảy tới session chờ` (bấm để chọn tổ hợp khác hoặc `Tắt`; tổ hợp bị app khác chiếm thì hiện đỏ kèm chú thích). `PROMPT NHỜ CLAUDE`: ô nhiều dòng, chú thích `{url}` / `{id}`, link `Khôi phục mặc định`; prompt được lưu khi rời ô hoặc khi đóng cửa sổ, để trống thì dùng mặc định. `KẾT NỐI`: Jira (Email, Site, Token) và Bitbucket (Email, Token) với nút `Tạo token…`, `Kiểm tra`, `Lưu` (bên dưới). Độ đậm nền, âm thanh và phím tắt có tác dụng ngay. Đóng bằng `Esc` (không khi đang gõ), ⌘W hoặc chấm đỏ; mở lần hai thì đưa cửa sổ đang mở lên trước. Khi cửa sổ đóng, bàn phím trả về app đang ở trước lúc mở (ví dụ cmux); trong ô Token macOS có thể hiện gợi ý `Passwords…`, lần `Esc` đầu chỉ đóng gợi ý đó. Khi cửa sổ mở, widget vẫn cập nhật phía sau; phím tắt toàn hệ thống (`⌃⌥Space`, `⌃⌥→`) không làm gì (beep). Phím tắt cũng không làm gì khi menu chuột phải đang mở, và thẻ mở bằng rê chuột giữ mở trong lúc menu chuột phải mở.
+- Cửa sổ `Cài đặt` (chuột phải → `Cài đặt…`, hoặc ⌘, khi widget đang nhận bàn phím): một trang cuộn bằng kính, kiểu Cài đặt iOS, gom mọi tuỳ chỉnh thành sáu nhóm. `GIAO DIỆN`: `Độ đậm nền` (các mức như trên) và công tắc `Âm thanh thông báo`. `PHÍM TẮT`: `Mở widget` và `Nhảy tới session chờ` (bấm để chọn tổ hợp khác hoặc `Tắt`; tổ hợp bị app khác chiếm thì hiện đỏ kèm chú thích). `CLAUDE`: công tắc tự cho phép lệnh Bash khi bypass (mục `Tự cho phép lệnh Bash khi bypass`). `CHROME`: công tắc tự nhấn `Allow` cho Claude (mục `Tự nhấn Allow cho Chrome`). `PROMPT NHỜ CLAUDE`: ô nhiều dòng, chú thích `{url}` / `{id}`, link `Khôi phục mặc định`; prompt được lưu khi rời ô hoặc khi đóng cửa sổ, để trống thì dùng mặc định. `KẾT NỐI`: Jira (Email, Site, Token) và Bitbucket (Email, Token) với nút `Tạo token…`, `Kiểm tra`, `Lưu` (bên dưới). Độ đậm nền, âm thanh và phím tắt có tác dụng ngay. Đóng bằng `Esc` (không khi đang gõ), ⌘W hoặc chấm đỏ; mở lần hai thì đưa cửa sổ đang mở lên trước. Khi cửa sổ đóng, bàn phím trả về app đang ở trước lúc mở (ví dụ cmux); trong ô Token macOS có thể hiện gợi ý `Passwords…`, lần `Esc` đầu chỉ đóng gợi ý đó. Khi cửa sổ mở, widget vẫn cập nhật phía sau; phím tắt toàn hệ thống (`⌃⌥Space`, `⌃⌥→`) không làm gì (beep). Phím tắt cũng không làm gì khi menu chuột phải đang mở, và thẻ mở bằng rê chuột giữ mở trong lúc menu chuột phải mở.
 - Process do Claude start: widget quét env của mọi process mỗi 5 giây (`CLAUDE_CODE_SESSION_ID`, syscall `KERN_PROCARGS2`, không fork `ps`) để hiện dev server, lệnh nền và MCP còn chạy: thẻ session sống hiện `:5173 ›` hoặc `N lệnh nền ›` ở bên phải chân thẻ (gập mặc định; `2,6 GB` cam khi tổng RAM ≥ 2 GB, `CPU cao` đỏ khi > 50% CPU suốt 60 giây; các phần cách nhau bằng khoảng trắng; bấm thì danh sách tiến trình mở dưới chân thẻ); dòng `Vừa đóng` còn process hiện `N đang chạy · 886 MB ›` và giữ đến khi hết process (không hết hạn sau 24 giờ, không bị cắt khi quá 5 dòng; dòng có chấm cam), session widget chưa từng thấy mà còn process có dòng `chạy từ …` (bấm để resume trong thư mục của nó), viên có chấm xám kèm số, tiêu đề `Vừa đóng` khi gập hiện chữ cam `· N đang chạy`. Tắt bằng `✕` → `Tắt` (`✕` → `Tắt` đỏ trong 3 giây → `Đang tắt…`; `✕` ở dòng con tắt cả nhóm process, gồm lệnh Bash, vòng lặp shell và process phụ cùng nhóm; `Tắt N` ở dòng session đã đóng tắt mọi process của session đó; `Tắt cả N` ở tiêu đề `Vừa đóng`, hiện khi có từ 2 dòng còn process, tắt mọi process còn sót; bị từ chối thì hiện `Không tắt được`): `SIGTERM`, 3 giây sau `SIGKILL` các process còn sống, chỉ đúng cặp (pid, start) đang hiện. Không hiện thành dòng có nút tắt: MCP và `Claude và MCP` của session đang sống, process của claude còn sống (`claude -p`; riêng `claude` của session ngoài cmux tắt được bằng `✕` trên thẻ), lệnh dưới 5 giây, chính widget và con của nó, process ngoài Claude. Giới hạn: process chạy riêng từ binary hệ thống (`sleep 600 &`, `caffeinate &`) không thấy được vì macOS giấu env của binary hệ thống; process binary hệ thống cùng nhóm với process có thẻ (vòng lặp shell quanh `node`) vẫn hiện và bị tắt cùng. Chi tiết và ảnh: [claude-sessions/README.md](claude-sessions/README.md).
 - Bấm một dòng → cmux lên trước, đúng pane của session đó. Session không chạy trong cmux thì chỉ kêu beep (tắt nó bằng `✕` trên thẻ, xem `Tắt session ngoài cmux` bên dưới).
 - Lần đầu macOS hỏi quyền "ClaudeSessions điều khiển cmux" (có thể hỏi lại sau mỗi lần build). Quyền Automation
@@ -457,6 +476,26 @@ cd ~/.claude/skills-repo
 rsync -a --exclude .build ~/.claude/tools/claude-sessions/ claude-sessions/
 git add claude-sessions && git commit -m "..." && git push
 ```
+
+### Tự cho phép lệnh Bash khi bypass
+
+Công tắc `Tự cho phép lệnh Bash khi bypass`: chuột phải → `Cài đặt…` → nhóm `CLAUDE`. Khi công tắc bật, phiên đang chạy bypass (kể cả subagent) không còn dừng chờ bạn bấm khi Claude Code hỏi quyền chạy lệnh
+Bash. Phiên không bypass, tool khác `Bash`, `AskUserQuestion` và duyệt plan không bị đụng tới.
+
+- Lệnh có `rm`/`rmdir` chỉ được duyệt khi mọi đích đều an toàn rõ ràng, còn lại Claude Code hỏi như cũ; lệnh xoá bằng
+  cách khác (`find -delete`, script) không bị chặn. Luật đầy đủ ở [Settings và hook](#settings-và-hook).
+- Mặc định tắt. Việc duyệt do hook làm, nên vẫn chạy khi widget đã đóng.
+
+Dòng dưới công tắc cho biết đang tắt hay bật, lần duyệt gần nhất (giờ, thư mục, lệnh), và báo đỏ khi chưa cài hook hoặc
+không đổi được công tắc.
+
+Cần cài hook trước, từ thư mục repo:
+
+```bash
+bash install.sh --only auto-approve
+```
+
+Chi tiết hook và cách gỡ: mục [Settings và hook](#settings-và-hook).
 
 ### Tự nhấn Allow cho Chrome
 
