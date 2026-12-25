@@ -598,3 +598,38 @@ fn no_subagent_file_is_read_once_chrome_use_is_known() {
     append(&t.path, &(clear() + "\n"));
     assert!(scan_with(&s, &t.path, true).unwrap().used_chrome);
 }
+
+#[test]
+fn the_last_custom_title_wins() {
+    let t = transcript(&[custom_title_line("first"), custom_title_line("second")]);
+    let s = scanner();
+    let before = scan(&s, &t.path);
+    assert_eq!(before.custom_title.as_deref(), Some("second"));
+    append(&t.path, &(custom_title_line("third") + "\n"));
+    let after = scan(&s, &t.path);
+    assert_eq!(after.custom_title.as_deref(), Some("third"));
+    assert_eq!(after.version, before.version);
+}
+
+#[test]
+fn custom_title_is_found_far_from_the_end() {
+    let mut lines = vec![custom_title_line("tên đã đặt")];
+    lines.extend(std::iter::repeat_n(assistant(&"x".repeat(1000)), 320));
+    let t = transcript(&lines);
+    assert!(size(&t.path) > 300_000);
+    let r = scan(&scanner(), &t.path);
+    assert_eq!(r.custom_title.as_deref(), Some("tên đã đặt"));
+}
+
+#[test]
+fn quoted_custom_title_is_not_a_name() {
+    let quoted = custom_title_line("quoted");
+    let t = transcript(&[user(&quoted), tool_result_text_line(&quoted)]);
+    assert_eq!(scan(&scanner(), &t.path).custom_title, None);
+}
+
+#[test]
+fn an_empty_custom_title_clears_the_name() {
+    let t = transcript(&[custom_title_line("old"), custom_title_line("")]);
+    assert_eq!(scan(&scanner(), &t.path).custom_title, None);
+}

@@ -41,6 +41,8 @@ pub struct ScanResult {
     /// The main thread or, for a connected session, a subagent called a chrome-devtools tool since that `/clear`; only
     /// looked for after one, and does not bump `version`.
     pub used_chrome: bool,
+    /// The name on the last `custom-title` line; does not bump `version`.
+    pub custom_title: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -306,6 +308,7 @@ fn scan(s: &mut State, size: u64) -> usize {
         // Before `keep`: most directory changes and every tool call are on lines it drops.
         parsed += record_cwd(line, s);
         parsed += record_chrome(line, s);
+        parsed += record_custom_title(line, s);
         if s.your_turn {
             record_tool_use(line, s);
         }
@@ -380,6 +383,8 @@ static TOOL_USE_ID_MARK: LazyLock<Finder<'static>> =
 const CWD_MARK: &[u8] = b"\"cwd\":\"";
 static CWD: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(CWD_MARK));
 
+const CUSTOM_TITLE_MARK: &[u8] = b"{\"type\":\"custom-title\"";
+
 const CHROME_NAME: &str = "chrome-devtools";
 static CHROME: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new(CHROME_NAME.as_bytes()));
 const CLEAR_COMMAND: &str = "<command-name>/clear</command-name>";
@@ -429,6 +434,20 @@ fn record_cwd(line: &[u8], s: &mut State) -> usize {
         s.result.dirs.retain(|d| d != cwd);
         s.result.dirs.insert(0, cwd.to_string());
         s.result.dirs.truncate(MAX_DIRS);
+    }
+    1
+}
+
+/// Takes the name from a `/rename` line, an empty one clearing it; returns how many lines were parsed as JSON. Only a
+/// line starting with the mark counts, so quoted text never does.
+fn record_custom_title(line: &[u8], s: &mut State) -> usize {
+    if !line.starts_with(CUSTOM_TITLE_MARK) {
+        return 0;
+    }
+    if let Some(o) = parse_line(line) {
+        s.result.custom_title = str_field(&o, "customTitle")
+            .filter(|t| !t.is_empty())
+            .map(str::to_string);
     }
     1
 }

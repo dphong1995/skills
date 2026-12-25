@@ -1292,6 +1292,50 @@ fn titled_session(lines: &[String], name_source: Option<&'static str>) -> Sessio
 }
 
 #[test]
+fn custom_title_shows_for_a_derived_name() {
+    for status in ["busy", "idle"] {
+        let (dir, projects) = (make_temp_dir(), make_temp_dir());
+        let mut store = with_projects(dir.path(), projects.path());
+        write_transcript(
+            projects.path(),
+            FRONTEND,
+            "a",
+            &[
+                command_line("/cook", "sửa widget"),
+                ai_title_line("widget-fix"),
+                custom_title_line("tên đã đặt"),
+                String::new(),
+            ],
+        );
+        let opts = SessionOpts {
+            name_source: Some("derived"),
+            ..SessionOpts::default()
+        };
+        write_session_with(
+            dir.path(),
+            "a",
+            me(),
+            status,
+            0.0,
+            "front-d7",
+            FRONTEND,
+            opts,
+        );
+        store.refresh(SystemTime::now());
+        let s = &store.sessions[0];
+        assert_eq!((s.title(), s.title_tip()), ("tên đã đặt", None), "{status}");
+    }
+}
+
+#[test]
+fn a_user_name_beats_the_custom_title() {
+    let lines = [custom_title_line("tên cũ"), String::new()];
+    let s = titled_session(&lines, Some("user"));
+    assert_eq!(s.custom_title.as_deref(), Some("tên cũ"));
+    assert_eq!(s.title(), "front-d7");
+}
+
+#[test]
 fn title_tip_is_the_original_with_the_command() {
     let s = titled_session(&[command_line("/brainstorm-pro", "review lại UI/UX")], None);
     assert_eq!(s.title(), "Review lại UI/UX");

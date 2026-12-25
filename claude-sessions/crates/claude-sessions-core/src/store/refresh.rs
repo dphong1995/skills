@@ -279,6 +279,7 @@ impl Store {
             .map(|s| s.id.clone())
             .collect();
         for s in &mut list {
+            s.custom_title = scans.get(&s.id).and_then(|r| r.custom_title.clone());
             let dirs = scans.get(&s.id).map_or(&[][..], |r| &r.dirs);
             self.set_place(s, dirs);
         }

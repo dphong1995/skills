@@ -190,6 +190,14 @@ pub fn ai_title_line(title: &str) -> String {
     json_line(json!({"type": "ai-title", "aiTitle": title}))
 }
 
+/// The `/rename` line, written by hand because Claude Code puts `type` first and `json!` sorts the keys.
+pub fn custom_title_line(title: &str) -> String {
+    format!(
+        r#"{{"type":"custom-title","customTitle":{},"sessionId":"a"}}"#,
+        json!(title)
+    )
+}
+
 /// A `type: "user"` line whose content is a `tool_result` block carrying `text`.
 pub fn tool_result_text_line(text: &str) -> String {
     json_line(

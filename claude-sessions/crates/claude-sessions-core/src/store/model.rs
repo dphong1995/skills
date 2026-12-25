@@ -112,6 +112,8 @@ pub struct Session {
     pub pid: i32,
     pub name_source: Option<String>,
     pub ai_title: Option<String>,
+    /// The last `/rename` name the transcript holds; it outlives a resume, which drops `name_source` `user`.
+    pub custom_title: Option<String>,
     pub first_prompt: Option<String>,
     /// The first prompt as typed, when `first_prompt` dropped its command or was cut.
     pub first_prompt_tip: Option<String>,
@@ -167,6 +169,7 @@ impl Session {
             pid: 0,
             name_source: None,
             ai_title: None,
+            custom_title: None,
             first_prompt: None,
             first_prompt_tip: None,
             branch: None,
@@ -215,11 +218,13 @@ impl Session {
         self.background_agents.unwrap_or(0) > 0 || self.busy_after_turn || self.status == "shell"
     }
 
-    /// The title, and whether it comes from the first prompt: a name the user set, else the AI title, else the first
-    /// prompt, else the name.
+    /// The title, and whether it comes from the first prompt: a name the user set, else the last `/rename` name of the
+    /// transcript, else the AI title, else the first prompt, else the name.
     fn title_source(&self) -> (&str, bool) {
         if self.name_source.as_deref() == Some("user") {
             (&self.name, false)
+        } else if let Some(t) = self.custom_title.as_deref() {
+            (t, false)
         } else if let Some(t) = self.ai_title.as_deref() {
             (t, false)
         } else if let Some(p) = self.first_prompt.as_deref() {
