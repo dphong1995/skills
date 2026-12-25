@@ -472,12 +472,14 @@ khởi chạy dưới tên `chrome-devtools-mcp` đều được tính là của
 Hành vi khi bật:
 
 - Một phiên Claude mở kết nối mới, và mọi kết nối đang mở tới cổng debug đều là của Claude, thì widget đợi hộp thoại
-  (chờ sẵn 3 giây), chờ 600 ms, kiểm lại chủ kết nối rồi nhấn `Allow` (tối đa 3 lần). Nếu Chrome bị kéo lên trước thì
-  app bạn đang dùng được đưa trở lại, trừ khi Chrome đã ở trước khoảng 2 giây trở lên.
-- Cửa sổ Chrome đang ở Space khác (ví dụ bạn đã quay về app toàn màn hình) thì widget chưa thấy hộp thoại: trong tối đa
-  60 giây, khi kết nối còn mở, widget vẫn xem lại và nhấn ngay khi thấy (lúc này không đổi app đang ở trước). Thanh báo
+  (chờ sẵn 3 giây), chờ 550 ms từ lúc thấy nó (Chrome bỏ qua cú nhấn trong 500 ms đầu), kiểm lại chủ kết nối rồi nhấn
+  `Allow` (tối đa 3 lần). Hộp thoại thường đóng sau khoảng 0,7 giây: macOS báo cho widget ngay khi Chrome mở hộp thoại
+  (sự kiện Accessibility), và nếu lỡ sự kiện thì nhịp kiểm kết nối 2 giây một lần vẫn bắt được. Nếu Chrome
+  bị kéo lên trước thì app bạn đang dùng được đưa trở lại, trừ khi Chrome đã ở trước khoảng 2 giây trở lên.
+- Cửa sổ Chrome đang ở Space khác (ví dụ bạn dùng app toàn màn hình) thì widget chỉ thấy hộp thoại trong cửa sổ Chrome
+  được dùng gần nhất, và nhấn nhanh như bình thường. Hộp thoại ở cửa sổ khác thì chưa thấy: trong tối đa 60 giây, khi kết nối còn mở, widget vẫn xem lại và nhấn ngay khi thấy (lúc này không đổi app đang ở trước). Thanh báo
   tự động hoá cũng được tìm lại như vậy.
-- Thẻ của phiên đang nối với Chrome có dòng xanh `✓ Phiên này đang dùng Chrome` ở bên trái chân thẻ (dòng cuối của thẻ, dưới một đường kẻ mảnh), còn nguyên suốt lúc kết nối còn mở, kể cả sau khi mở lại widget hoặc khi bạn tự nhấn `Allow` (kết nối được tính khi widget đã nhấn cho nó, hoặc có quyền Accessibility và không còn hộp thoại nào đang mở). Dòng mất khi kết nối đóng, đóng Chrome hoặc tắt công tắc. Sau `/clear` dòng ẩn đến khi cuộc trò chuyện mới hoặc một agent của nó dùng Chrome, dù kết nối vẫn mở và Chrome không hỏi `Allow` lại. Mất quyền Accessibility thì phiên mới không được thêm vào, phiên đã hiện giữ tới khi ngắt. Cửa sổ Chrome ở Space khác thì dòng có thể hiện sớm, trước khi bạn nhấn `Allow`. Dòng dưới công tắc ghi lần gần nhất: giờ và tên phiên,
+- Thẻ của phiên đang nối với Chrome có dòng xanh `✓ Phiên này đang dùng Chrome` ở bên trái chân thẻ (dòng cuối của thẻ, dưới một đường kẻ mảnh), còn nguyên suốt lúc kết nối còn mở, kể cả sau khi mở lại widget hoặc khi bạn tự nhấn `Allow` (kết nối được tính khi widget đã nhấn cho nó, hoặc có quyền Accessibility và không còn hộp thoại nào đang mở). Dòng mất khi kết nối đóng, đóng Chrome hoặc tắt công tắc. Sau `/clear` dòng ẩn đến khi cuộc trò chuyện mới hoặc một agent của nó dùng Chrome, dù kết nối vẫn mở và Chrome không hỏi `Allow` lại. Mất quyền Accessibility thì phiên mới không được thêm vào, phiên đã hiện giữ tới khi ngắt. Hộp thoại nằm ở Space khác, trong một cửa sổ Chrome không phải cửa sổ dùng gần nhất, thì dòng có thể hiện sớm, trước khi bạn nhấn `Allow`. Dòng dưới công tắc ghi lần gần nhất: giờ và tên phiên,
   hoặc vì sao không nhấn.
 - Widget cũng đóng (nút ×) thanh `Chrome is being controlled by automated test software`, theo cùng quy tắc chủ kết
   nối. Đóng rồi thì trong Chrome không còn dấu hiệu nào cho biết Claude đang điều khiển.

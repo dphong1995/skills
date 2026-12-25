@@ -13,11 +13,17 @@ const MCP_MARK: &str = "chrome-devtools-mcp";
 /// How long a dialog or the infobar is looked for after the connections changed.
 const LOOK_FOR: Duration = Duration::from_secs(3);
 /// How long one that was not found then stays pending, with one look per run. AX lists no window of a Chrome that is on
-/// another Space, so an open dialog can show up this late.
+/// another Space, only its focused one, so another window's dialog and the infobar can show up this late.
 const PENDING_FOR: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(200);
-/// Chrome ignores a press in the first 500 ms of a dialog.
-const BEFORE_PRESS: Duration = Duration::from_millis(600);
+/// How often a pressed dialog is looked at again.
+const AFTER_PRESS_POLL: Duration = Duration::from_millis(100);
+/// Chrome ignores a press in the first 500 ms of a dialog. The first press is aimed this long after the dialog was first
+/// seen: the wait before it leaves room for the second ownership check, taken to last as long as the first. Chrome 159
+/// took the first press in 10 of 10 dialogs with this value; a press at once was ignored.
+const BEFORE_PRESS: Duration = Duration::from_millis(550);
+/// The first press never comes sooner than this after the dialog was first seen, however much faster the second check is.
+const FIRST_PRESS_FLOOR: Duration = Duration::from_millis(520);
 const BETWEEN_PRESSES: Duration = Duration::from_millis(700);
 const PRESSES: usize = 3;
 /// A bound on the dialogs handled in one run.
@@ -85,6 +91,15 @@ pub struct Look {
     pub peers: Vec<Peer>,
 }
 
+/// When a pressed dialog that closed was first seen, first pressed and seen gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timing {
+    pub found: SystemTime,
+    pub pressed: SystemTime,
+    pub closed: SystemTime,
+    pub presses: usize,
+}
+
 /// What the runs remember.
 #[derive(Debug, Default)]
 pub struct State {
@@ -102,6 +117,8 @@ pub struct State {
     /// The dialogs that may still be open and are never pressed again: judged foreign, or did not close after
     /// [`PRESSES`] presses.
     refused: Vec<u64>,
+    /// The first dialog the last run pressed and saw close.
+    pub timing: Option<Timing>,
 }
 
 impl State {
@@ -204,6 +221,7 @@ pub fn claude_mcps(scan: &Scan, live: &HashMap<String, i32>) -> Vec<Mcp> {
 /// One look at Chrome's connections: presses the dialogs a new Claude connection raised, then closes the infobar if
 /// the connections changed. What was not found yet is looked for once more on each later run.
 pub fn run_once(env: &mut dyn Env, mcps: &[Mcp], state: &mut State) -> Option<Outcome> {
+    state.timing = None;
     let mut mcps = mcps.to_vec();
     let mut current = observe(env, &mcps);
     // An MCP that just started is not in the list yet.
@@ -372,6 +390,103 @@ fn keep_pending(state: &mut State, fresh: &[Client], now: SystemTime) {
     }
 }
 
+/// The first press of a dialog, how many there were, and the clients the check right before the last one saw.
+struct Pressed {
+    at: SystemTime,
+    presses: usize,
+    vouched: Vec<Client>,
+}
+
+/// The work on one dialog ended because the look no longer finds it.
+struct Left {
+    /// What the look found instead.
+    next: Option<u64>,
+    /// `None` when it is not taken as closed by a press: there was none, or the dialog is still there out of sight.
+    pressed: Option<Pressed>,
+}
+
+/// Why the work on one dialog ends the run.
+enum Stop {
+    /// It stayed open after [`PRESSES`] presses.
+    StillOpen,
+    Foreign(String),
+    NoPermission,
+}
+
+/// Presses `open`, first seen at `found`, until the look no longer finds it. Each press comes right after an ownership
+/// check.
+fn press_dialog(
+    env: &mut dyn Env,
+    mcps: &mut Vec<Mcp>,
+    skip: &[u64],
+    open: u64,
+    found: SystemTime,
+) -> Result<Left, Stop> {
+    if let Verdict::Foreign { name, .. } = judge(env, mcps, false) {
+        return Err(Stop::Foreign(name));
+    }
+    // The wait also leaves room for the check right before the press, taken to last as long as this one.
+    let checked = env.now().duration_since(found).unwrap_or_default();
+    env.wait(BEFORE_PRESS.saturating_sub(checked * 2));
+    let mut pressed: Option<Pressed> = None;
+    let mut last_press: Option<SystemTime> = None;
+    loop {
+        let looked = env.dialog(skip);
+        let recent = last_press
+            .is_some_and(|at| env.now().duration_since(at).unwrap_or_default() < BETWEEN_PRESSES);
+        if looked != Some(open) {
+            // After a press, a look that finds nothing may only have failed: the dialog is closed once it is gone.
+            if looked.is_some() || pressed.is_none() || !env.dialog_exists(open) {
+                return Ok(Left {
+                    next: looked,
+                    pressed,
+                });
+            }
+            if !recent {
+                return Ok(Left {
+                    next: None,
+                    pressed: None,
+                });
+            }
+        }
+        // Looked at often, so a closed dialog is seen at once; one still open is pressed no sooner than before.
+        if recent {
+            env.wait(AFTER_PRESS_POLL);
+            continue;
+        }
+        let presses = pressed.as_ref().map_or(0, |p| p.presses);
+        if presses == PRESSES {
+            return Err(Stop::StillOpen);
+        }
+        // Ownership again, right before the press.
+        let vouched = match judge(env, mcps, true) {
+            Verdict::Press { clients } => clients,
+            Verdict::Foreign { name, .. } => return Err(Stop::Foreign(name)),
+        };
+        if !env.trusted() {
+            return Err(Stop::NoPermission);
+        }
+        let at = env.now();
+        if pressed.is_none() {
+            let early =
+                FIRST_PRESS_FLOOR.saturating_sub(at.duration_since(found).unwrap_or_default());
+            if !early.is_zero() {
+                // The verdict is old after this wait: round again.
+                env.wait(early);
+                continue;
+            }
+        }
+        env.press();
+        last_press = Some(at);
+        pressed = Some(Pressed {
+            at: pressed.map_or(at, |p| p.at),
+            presses: presses + 1,
+            vouched,
+        });
+        env.wait(AFTER_PRESS_POLL);
+    }
+}
+
 /// The dialogs, one after another. `old` holds the connections that were there before this run, `fresh` the new ones.
 /// Unless `late`, the first dialog is waited for.
 fn handle_dialogs(
@@ -397,51 +512,40 @@ fn handle_dialogs(
         }
         env.wait(POLL);
     };
+    let mut found = env.now();
     // The clients the ownership check saw right before the presses that closed a dialog, and how many closed.
     let mut seen: HashSet<Client> = HashSet::new();
     let mut closed = 0;
     let mut left_open = true;
     for _ in 0..MAX_DIALOGS {
-        if let Verdict::Foreign { name, .. } = judge(env, mcps, false) {
-            keep_pending(state, fresh, env.now());
-            return refuse(env, state, open, name);
-        }
-        env.wait(BEFORE_PRESS);
-        let mut presses = 0;
-        let mut vouched = Vec::new();
-        let next = loop {
-            match env.dialog(&state.refused) {
-                Some(dialog) if dialog == open => {}
-                other => break other,
-            }
-            if presses == PRESSES {
+        let left = match press_dialog(env, mcps, &state.refused, open, found) {
+            Ok(left) => left,
+            Err(stop) => {
                 // Only this dialog is given up on: the clients stay pending, one of them may have another.
-                state.refused.push(open);
-                keep_pending(state, fresh, env.now());
-                let at = env.now();
-                return Some(Outcome::Failed { at });
-            }
-            // Ownership again, right before the press.
-            match judge(env, mcps, true) {
-                Verdict::Press { clients } => vouched = clients,
-                Verdict::Foreign { name, .. } => {
-                    keep_pending(state, fresh, env.now());
-                    return refuse(env, state, open, name);
+                if matches!(stop, Stop::StillOpen) {
+                    state.refused.push(open);
                 }
-            }
-            if !env.trusted() {
                 keep_pending(state, fresh, env.now());
-                return Some(Outcome::NoPermission);
+                return match stop {
+                    Stop::StillOpen => Some(Outcome::Failed { at: env.now() }),
+                    Stop::Foreign(name) => refuse(env, state, open, name),
+                    Stop::NoPermission => Some(Outcome::NoPermission),
+                };
             }
-            env.press();
-            presses += 1;
-            env.wait(BETWEEN_PRESSES);
         };
-        if presses > 0 {
+        let now = env.now();
+        if let Some(pressed) = left.pressed {
             closed += 1;
-            seen.extend(vouched);
+            seen.extend(pressed.vouched);
+            state.timing.get_or_insert(Timing {
+                found,
+                pressed: pressed.at,
+                closed: now,
+                presses: pressed.presses,
+            });
         }
-        match next {
+        found = now;
+        match left.next {
             Some(dialog) => open = dialog,
             None => {
                 left_open = false;
@@ -450,7 +554,7 @@ fn handle_dialogs(
         }
     }
     if closed == 0 {
-        // It went out of sight before a press.
+        // It went out of sight before a press, or stayed out of sight after one.
         keep_pending(state, fresh, env.now());
         return None;
     }

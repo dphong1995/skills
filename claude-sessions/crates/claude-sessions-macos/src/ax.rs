@@ -6,7 +6,10 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType};
+use objc2_core_foundation::{
+    CFArray, CFBoolean, CFDictionary, CFRetained, CFRunLoop, CFRunLoopMode, CFRunLoopSource,
+    CFString, CFType, kCFRunLoopCommonModes,
+};
 
 /// An `AXUIElementRef`: a CF object, so it is held and released as a plain `CFType`.
 type Element = CFRetained<CFType>;
@@ -27,7 +30,17 @@ unsafe extern "C" {
     ) -> i32;
     fn AXUIElementSetAttributeValue(element: &CFType, attribute: &CFString, value: &CFType) -> i32;
     fn AXUIElementPerformAction(element: &CFType, action: &CFString) -> i32;
+    fn AXObserverCreate(pid: i32, callback: ObserverCallback, observer: *mut *const c_void) -> i32;
+    fn AXObserverAddNotification(
+        observer: &CFType,
+        element: &CFType,
+        notification: &CFString,
+        refcon: *mut c_void,
+    ) -> i32;
+    fn AXObserverGetRunLoopSource(observer: &CFType) -> *mut CFRunLoopSource;
 }
+
+type ObserverCallback = extern "C" fn(*const c_void, *const c_void, *const c_void, *mut c_void);
 
 const SUCCESS: i32 = 0;
 /// `kAXErrorInvalidUIElement`: what the element stood for no longer exists.
@@ -174,6 +187,17 @@ fn allow_button<N: Node>(windows: Vec<N>, skip: &impl Fn(&N) -> bool) -> Option<
     None
 }
 
+/// The `Allow` button in one of the listed windows, else in the focused one. The list leaves out the windows on another
+/// Space until the switch there is over (some 400 ms after Chrome opened the dialog); the focused window is told at once.
+fn listed_or_focused<N: Node + PartialEq>(
+    listed: Vec<N>,
+    focused: impl FnOnce() -> Option<N>,
+    skip: &impl Fn(&N) -> bool,
+) -> Option<N> {
+    let focused = focused().filter(|window| !listed.contains(window));
+    allow_button(listed, skip).or_else(|| allow_button(vec![focused?], skip))
+}
+
 /// Presses the element. True means the app took the action.
 fn perform_press(element: &CFType) -> bool {
     // SAFETY: a live element and a constant action name.
@@ -207,13 +231,15 @@ impl AllowDialog {
     }
 }
 
-/// The dialog among the windows and sheets of the Chrome with this pid: the text `Allow remote debugging?` and the
+/// The dialog among the windows and sheets, or in the focused window, of the Chrome with this pid: the text `Allow remote debugging?` and the
 /// buttons titled exactly `Allow` and `Cancel`. The dialogs in `skip` are passed over. `None` without the
 /// permission.
 pub fn find_allow_dialog(chrome_pid: i32, skip: &[&AllowDialog]) -> Option<AllowDialog> {
     let app = app_element(chrome_pid)?;
     let skipped = |button: &Element| skip.iter().any(|d| d.button == *button);
-    allow_button(elements(&app, "AXWindows"), &skipped).map(|button| AllowDialog { button })
+    let focused = || attribute(&app, "AXFocusedWindow");
+    listed_or_focused(elements(&app, "AXWindows"), focused, &skipped)
+        .map(|button| AllowDialog { button })
 }
 
 /// What the walk from the infobar's text to its close button reads of an element.
@@ -337,6 +363,95 @@ pub fn find_automation_infobar(chrome_pid: i32) -> Option<Infobar> {
     None
 }
 
+/// Chrome announces the dialog as one in some runs and as the other in others.
+const SHEET_NOTIFICATIONS: [&str; 2] = ["AXSheetCreated", "AXWindowCreated"];
+
+/// Makes no AX call and reads nothing: it only calls the function `refcon` holds.
+extern "C" fn on_notification(
+    _observer: *const c_void,
+    _element: *const c_void,
+    _notification: *const c_void,
+    refcon: *mut c_void,
+) {
+    // SAFETY: `refcon` is the `fn()` that `SheetWatch::new` registered.
+    let on_sheet = unsafe { std::mem::transmute::<*mut c_void, fn()>(refcon) };
+    on_sheet();
+}
+
+fn common_modes() -> Option<&'static CFRunLoopMode> {
+    // SAFETY: a constant of the framework.
+    unsafe { kCFRunLoopCommonModes }
+}
+
+/// An observer and its source on the main run loop.
+struct Observed {
+    /// Kept alive for its source.
+    _observer: Element,
+    source: CFRetained<CFRunLoopSource>,
+}
+
+// SAFETY: it only moves to the main thread, where the callback runs, to be taken down and released there; the thread
+// that hands it over keeps no reference.
+unsafe impl Send for Observed {}
+
+impl Observed {
+    fn remove(self) {
+        if let Some(main) = CFRunLoop::main() {
+            main.remove_source(Some(&self.source), common_modes());
+        }
+        self.source.invalidate();
+    }
+}
+
+/// Watches one Chrome for new sheets and windows, until dropped.
+pub struct SheetWatch(Option<Observed>);
+
+impl SheetWatch {
+    /// `on_sheet` runs on the main thread. `None` when AX refuses any part.
+    pub fn new(pid: i32, on_sheet: fn()) -> Option<SheetWatch> {
+        let app = app_element(pid)?;
+        let mut observer = std::ptr::null();
+        // SAFETY: `observer` is a valid out pointer; on success it holds a reference we own.
+        let status = unsafe { AXObserverCreate(pid, on_notification, &mut observer) };
+        if status != SUCCESS {
+            return None;
+        }
+        let observer = owned(observer)?;
+        for name in SHEET_NOTIFICATIONS {
+            // SAFETY: a live observer and element; the refcon is a function pointer, valid for the whole process.
+            let status = unsafe {
+                AXObserverAddNotification(
+                    &observer,
+                    &app,
+                    &CFString::from_str(name),
+                    on_sheet as *mut c_void,
+                )
+            };
+            if status != SUCCESS {
+                return None;
+            }
+        }
+        // SAFETY: a live observer; the source it returns is not owned by us.
+        let source = NonNull::new(unsafe { AXObserverGetRunLoopSource(&observer) })?;
+        // SAFETY: the observer keeps the source alive while it is retained.
+        let source = unsafe { CFRetained::retain(source) };
+        CFRunLoop::main()?.add_source(Some(&source), common_modes());
+        Some(SheetWatch(Some(Observed {
+            _observer: observer,
+            source,
+        })))
+    }
+}
+
+impl Drop for SheetWatch {
+    /// Taken down on the main queue, so never while the callback runs: the last references go there too.
+    fn drop(&mut self) {
+        if let Some(observed) = self.0.take() {
+            dispatch2::DispatchQueue::main().exec_async(move || observed.remove());
+        }
+    }
+}
+
 /// Brings the application with this pid to the front. False when AX refuses or the app is gone.
 pub fn set_frontmost(pid: i32) -> bool {
     let Some(app) = app_element(pid) else {
@@ -356,7 +471,7 @@ mod tests {
     /// (parent, role, subrole, title or value). Row 0 is the window.
     type Row = (usize, &'static str, &'static str, &'static str);
 
-    #[derive(Clone, Copy)]
+    #[derive(Clone, Copy, PartialEq)]
     struct Fake<'a> {
         rows: &'a [Row],
         index: usize,
@@ -430,6 +545,29 @@ mod tests {
             index: 0,
         };
         assert!(allow_button(vec![window], &|button| button.index == 2).is_none());
+    }
+
+    #[test]
+    fn dialog_of_an_unlisted_focused_window_is_found() {
+        let rows: [Row; 4] = [
+            (0, "AXWindow", "", ""),
+            (0, "AXHeading", "", DIALOG_TEXT),
+            (0, "AXButton", "", BUTTON_TITLE),
+            (0, "AXButton", "", CANCEL_TITLE),
+        ];
+        let window = Fake {
+            rows: &rows,
+            index: 0,
+        };
+        let find = |listed: Vec<Fake>, focused, skipped| {
+            listed_or_focused(listed, || focused, &|b: &Fake| b.index == skipped).map(|b| b.index)
+        };
+        assert_eq!(find(vec![], Some(window), 0), Some(2));
+        assert_eq!(find(vec![window], Some(window), 0), Some(2));
+        assert_eq!(find(vec![window], None, 0), Some(2));
+        assert_eq!(find(vec![], None, 0), None);
+        // A refused dialog is not found again by the other way.
+        assert_eq!(find(vec![], Some(window), 2), None);
     }
 
     #[test]

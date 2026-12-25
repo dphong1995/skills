@@ -95,6 +95,8 @@ struct Fake {
     hidden: bool,
     /// Only the dialog's window is on another Space: AX still lists another window.
     dialog_away: bool,
+    /// Looks that find no dialog although one is in sight: an AX read that failed for a moment.
+    failed_looks: usize,
     scanned: Vec<Mcp>,
     dialogs: Vec<u64>,
     /// The dialog `dialog` last returned, which is the one `press` acts on.
@@ -108,6 +110,10 @@ struct Fake {
     front_before: Option<i32>,
     front: Option<i32>,
     dialog_lookups: usize,
+    /// How long one look at the sockets takes.
+    look_time: Duration,
+    /// When `dialog` first returned one.
+    first_seen: Option<Duration>,
     infobar_lookups: usize,
     presses: Vec<Duration>,
     closes: Vec<Duration>,
@@ -132,6 +138,7 @@ impl Fake {
             other_peers: Vec::new(),
             hidden: false,
             dialog_away: false,
+            failed_looks: 0,
             scanned: sockets
                 .iter()
                 .map(|&(pid, _)| mcp(pid, &format!("s{pid}")))
@@ -146,6 +153,8 @@ impl Fake {
             front_before: Some(EDITOR),
             front: Some(CHROME),
             dialog_lookups: 0,
+            look_time: Duration::ZERO,
+            first_seen: None,
             infobar_lookups: 0,
             presses: Vec::new(),
             closes: Vec::new(),
@@ -170,6 +179,7 @@ impl Env for Fake {
         self.trusted
     }
     fn look(&mut self, mcps: &[Mcp]) -> Look {
+        self.wait(self.look_time);
         let clients = self
             .clients
             .iter()
@@ -200,7 +210,12 @@ impl Env for Fake {
     fn dialog(&mut self, skip: &[u64]) -> Option<u64> {
         self.dialog_lookups += 1;
         let found = self.dialogs.iter().copied().find(|d| !skip.contains(d));
-        self.last_dialog = found.filter(|_| !self.hidden && !self.dialog_away);
+        let failed = self.failed_looks > 0;
+        self.failed_looks = self.failed_looks.saturating_sub(1);
+        self.last_dialog = found.filter(|_| !self.hidden && !self.dialog_away && !failed);
+        if self.last_dialog.is_some() {
+            self.first_seen.get_or_insert(self.elapsed);
+        }
         self.last_dialog
     }
     fn dialog_exists(&mut self, dialog: u64) -> bool {
@@ -344,7 +359,7 @@ fn all_claude_waits_then_presses_once() {
     env.dialogs = vec![1];
     let out = env.run(&mut State::default());
     assert_eq!(allowed(out), ["s1", "s2"]);
-    assert_eq!(env.presses, [600 * MS]);
+    assert_eq!(env.presses, [550 * MS]);
 }
 
 #[test]
@@ -397,7 +412,7 @@ fn rescan_resolves_an_unmatched_peer() {
 fn foreign_peer_during_the_wait_stops_the_press() {
     let mut env = Fake::new(&[(1, 10)]);
     env.dialogs = vec![1];
-    env.after(600 * MS, |f| f.peers.push(99));
+    env.after(550 * MS, |f| f.peers.push(99));
     assert!(is_foreign(&env.run(&mut State::default())));
     assert!(env.presses.is_empty());
 }
@@ -409,8 +424,121 @@ fn press_without_effect_fails_after_three() {
     env.press_works = false;
     let out = env.run(&mut State::default());
     assert!(matches!(out, Some(Outcome::Failed { .. })), "{out:?}");
-    assert_eq!(env.presses, [600 * MS, 1300 * MS, 2000 * MS]);
+    assert_eq!(env.presses, [550 * MS, 1250 * MS, 1950 * MS]);
     assert!(env.restored.is_empty());
+}
+
+#[test]
+fn a_slow_check_does_not_add_to_the_wait() {
+    let pressed_after = |look_time: Duration| {
+        let mut env = Fake::new(&[(1, 10)]);
+        env.dialogs = vec![1];
+        env.look_time = look_time;
+        allowed(env.run(&mut State::default()));
+        env.presses[0] - env.first_seen.unwrap()
+    };
+    assert_eq!(pressed_after(200 * MS), 550 * MS);
+    // The two checks alone, one before the wait and one right before the press.
+    assert_eq!(pressed_after(900 * MS), 1800 * MS);
+}
+
+#[test]
+fn a_fast_second_check_does_not_press_before_the_floor() {
+    let slow_then_fast = || {
+        let mut env = Fake::new(&[(1, 10)]);
+        env.dialogs = vec![1];
+        env.look_time = 200 * MS;
+        // The run's first look and the first ownership check take 200 ms each, those after them 30 ms.
+        env.after(400 * MS, |f| f.look_time = 30 * MS);
+        env
+    };
+    let mut env = slow_then_fast();
+    allowed(env.run(&mut State::default()));
+    assert!(env.presses[0] - env.first_seen.unwrap() >= 520 * MS);
+    // A foreign peer that shows up during the rest of the wait.
+    let mut env = slow_then_fast();
+    env.after(600 * MS, |f| f.peers.push(99));
+    assert!(is_foreign(&env.run(&mut State::default())));
+    assert!(env.presses.is_empty());
+}
+
+#[test]
+fn a_failed_look_after_a_press_is_not_a_closed_dialog() {
+    let mut env = Fake::new(&[(1, 10)]);
+    env.dialogs = vec![1];
+    env.stuck = vec![1];
+    // The first press is ignored and the look after it fails; the next press works.
+    env.after(600 * MS, |f| {
+        f.failed_looks = 1;
+        f.stuck.clear();
+    });
+    let mut state = State::default();
+    assert_eq!(allowed(env.run(&mut state)), ["s1"]);
+    assert_eq!(env.presses, [550 * MS, 1250 * MS]);
+    assert_eq!(state.timing.unwrap().presses, 2);
+    assert!(env.dialogs.is_empty());
+}
+
+#[test]
+fn a_pressed_dialog_out_of_sight_is_not_credited() {
+    let mut env = Fake::new(&[(1, 10)]);
+    env.dialogs = vec![1];
+    env.stuck = vec![1];
+    env.after(600 * MS, |f| f.dialog_away = true);
+    let mut state = knowing(&[]);
+    assert_eq!(env.run(&mut state), None);
+    assert_eq!(env.presses, [550 * MS]);
+    assert_eq!(state.timing, None);
+    // Back in sight in a later run: the connection is still pending, so it is pressed.
+    env.dialog_away = false;
+    env.stuck.clear();
+    assert_eq!(allowed(env.run(&mut state)), ["s1"]);
+    assert_eq!(env.presses.len(), 2);
+}
+
+#[test]
+fn a_dialog_closed_before_one_that_goes_out_of_sight_is_credited() {
+    let mut env = Fake::new(&[(1, 10), (2, 20)]);
+    env.dialogs = vec![1, 2];
+    env.stuck = vec![2];
+    // The first dialog closes at its press; the second one leaves sight after its own.
+    env.after(1300 * MS, |f| f.dialog_away = true);
+    let mut state = knowing(&[]);
+    assert_eq!(allowed(env.run(&mut state)), ["s1", "s2"]);
+    assert_eq!(env.presses.len(), 2);
+    assert_eq!(state.timing.unwrap().presses, 1);
+}
+
+#[test]
+fn a_closed_dialog_ends_the_run_early() {
+    let mut env = Fake::new(&[(1, 10)]);
+    env.dialogs = vec![1];
+    env.infobar = true;
+    let mut state = State::default();
+    allowed(env.run(&mut state));
+    let timing = state.timing.unwrap();
+    assert_eq!(timing.presses, 1);
+    assert_eq!(timing.found, env.start);
+    assert_eq!(timing.pressed, env.start + 550 * MS);
+    assert_eq!(timing.closed, env.start + 650 * MS);
+    // The run moved on at once: the infobar is next.
+    assert_eq!(env.closes, [650 * MS]);
+    // The next run pressed nothing.
+    env.run(&mut state);
+    assert_eq!(state.timing, None);
+}
+
+#[test]
+fn ignored_presses_stay_700_ms_apart() {
+    let mut env = Fake::new(&[(1, 10)]);
+    env.dialogs = vec![1];
+    env.stuck = vec![1];
+    let mut state = State::default();
+    let out = env.run(&mut state);
+    assert!(matches!(out, Some(Outcome::Failed { .. })), "{out:?}");
+    assert_eq!(env.presses.len(), 3);
+    assert!(env.presses.windows(2).all(|p| p[1] - p[0] >= 700 * MS));
+    assert_eq!(state.timing, None);
 }
 
 /// Two new sessions; the first one's dialog ignores the presses.
@@ -482,7 +610,7 @@ fn no_trust_presses_nothing() {
 fn dialog_closed_by_hand_is_silent() {
     let mut env = Fake::new(&[(1, 10)]);
     env.dialogs = vec![1];
-    env.after(600 * MS, |f| f.dialogs.clear());
+    env.after(550 * MS, |f| f.dialogs.clear());
     assert_eq!(env.run(&mut State::default()), None);
     assert!(env.presses.is_empty() && env.restored.is_empty());
 }
@@ -560,7 +688,7 @@ fn fresh_mcp_is_found_by_a_rescan() {
     let old = vec![mcp(1, "s1")];
     let out = run_once(&mut env, &old, &mut knowing(&[client(1, 10)]));
     assert_eq!(allowed(out), ["s2"]);
-    assert_eq!(env.presses, [600 * MS]);
+    assert_eq!(env.presses, [550 * MS]);
 }
 
 #[test]
@@ -601,7 +729,7 @@ fn dialog_seen_later_is_still_pressed() {
 fn dialog_hidden_during_the_wait_stays_pending() {
     let mut env = Fake::new(&[(1, 10)]);
     env.dialogs = vec![1];
-    env.after(600 * MS, |f| f.hidden = true);
+    env.after(550 * MS, |f| f.hidden = true);
     let mut state = State::default();
     assert_eq!(env.run(&mut state), None);
     env.hidden = false;
@@ -728,7 +856,7 @@ fn dialogs_left_by_the_bound_are_pressed_on_a_later_run() {
     assert!(env.dialogs.is_empty());
 }
 
-/// s1's dialog is pressed at 600 ms; s2 connects at `connect`, its dialog shows at `shows`.
+/// s1's dialog is pressed at 550 ms; s2 connects at `connect`, its dialog shows at `shows`.
 fn second_session_during_the_press(connect: Duration, shows: Duration) {
     let mut env = Fake::new(&[(1, 10)]);
     env.dialogs = vec![1];
@@ -877,7 +1005,7 @@ fn a_pressed_connection_counts() {
 fn a_connection_allowed_by_hand_counts_when_its_dialog_is_gone() {
     let mut env = Fake::new(&[(1, 10)]);
     env.dialogs = vec![1];
-    env.after(600 * MS, |f| f.dialogs.clear());
+    env.after(550 * MS, |f| f.dialogs.clear());
     let mut state = knowing(&[]);
     assert_eq!(env.run(&mut state), None);
     assert_eq!(connected(&env, &state), ["s1"]);

@@ -140,6 +140,8 @@ pub struct AppState {
     /// The app that was in front before Chrome, while the switch is on.
     chrome_front: chrome_worker::Front,
     chromes: chrome_worker::Chromes,
+    /// Since when a sheet event waits for a job.
+    chrome_due: Option<SystemTime>,
 }
 
 /// `CLAUDE_SESSIONS_FRAME_LOG=1` also logs every scene rebuild (the renderer logs every node redraw).
@@ -596,38 +598,77 @@ impl AppState {
         }
     }
 
+    /// The switch is on in a process that may press.
+    fn chrome_on(&self) -> bool {
+        self.chrome_may_press && self.store.chrome_auto_allow
+    }
+
     /// With the switch on: takes finished runs of the `chrome-allow` thread into the store and sends the next one. Off
     /// means no thread and no AX call.
     fn allow_chrome(&mut self) {
-        if !(self.chrome_may_press && self.store.chrome_auto_allow) {
+        if !self.chrome_on() {
             self.chrome = None;
             self.chrome_front = Default::default();
             self.chromes = Default::default();
+            self.chrome_due = None;
             chrome_worker::settle(&mut self.chrome, &mut self.store, &[], &[]);
             return;
         }
         if self.chrome.is_none() {
-            self.chrome = ChromeWorker::start();
+            self.chrome = ChromeWorker::start(chrome_sheet);
         }
         let front = workspace::frontmost_pid();
         let chromes = self.chromes.at(front, workspace::chrome_pids);
         self.chrome_front.see(front, chromes, Instant::now());
+        // The fallback goes every other tick: a new connection is still seen within about 2 s, and the thread wakes half
+        // as often. The front app is noted on every tick, so a dialog's jump is at most one tick old when the job goes.
+        self.send_chrome_job(self.ticks.is_multiple_of(2));
+    }
+
+    /// The watched Chrome made a sheet or a window, which may be the dialog: sends a job at once, or on the first tick
+    /// the thread is idle. Nothing is pressed because of this; the run checks the connections as on any tick.
+    fn on_chrome_sheet(&mut self) {
+        if !self.chrome_on() {
+            return;
+        }
+        self.chrome_due.get_or_insert_with(SystemTime::now);
+        let front = workspace::frontmost_pid();
+        self.chrome_front
+            .see(front, self.chromes.current(), Instant::now());
+        self.send_chrome_job(false);
+    }
+
+    /// Takes the finished runs into the store, and sends a job when one is due and the thread is idle.
+    fn send_chrome_job(&mut self, even_tick: bool) {
         let mcps = self.procscan.as_ref().map_or(&[][..], |s| &s.mcps);
+        let chromes = self.chromes.current();
         let reachable = chrome_worker::settle(&mut self.chrome, &mut self.store, mcps, chromes);
+        // With nothing to reach, the event is not kept for a later, unrelated job.
+        if !reachable {
+            self.chrome_due = None;
+        }
         let Some(worker) = &mut self.chrome else {
             return;
         };
-        // Every other tick: a new connection is still seen within about 2 s, and the thread wakes half as often. The
-        // front app is noted on every tick, so a dialog's jump is at most one tick old when the job goes.
-        if self.ticks.is_multiple_of(2) && worker.idle() && reachable {
-            worker.send(chrome_worker::Job {
-                mcps: mcps.to_vec(),
-                live: self.store.live_pids(),
-                chromes: chromes.to_vec(),
-                front: self.chrome_front.before(Instant::now()),
-            });
-            self.chrome_front.sent();
-        }
+        let Some((trigger, since)) = chrome_worker::next_job(
+            even_tick,
+            self.chrome_due,
+            worker.idle(),
+            reachable,
+            SystemTime::now(),
+        ) else {
+            return;
+        };
+        self.chrome_due = None;
+        worker.send(chrome_worker::Job {
+            mcps: mcps.to_vec(),
+            live: self.store.live_pids(),
+            chromes: chromes.to_vec(),
+            front: self.chrome_front.before(Instant::now()),
+            trigger,
+            since,
+        });
+        self.chrome_front.sent();
     }
 
     /// Takes a finished `claude agents --json` fetch into the store and starts the next when due. A dead thread drops the fetcher
@@ -1692,6 +1733,13 @@ fn drain_completions() {
     }
 }
 
+/// The watched Chrome made a sheet or a window; runs on the main queue.
+fn chrome_sheet() {
+    if let Some(weak) = APP.with(|a| a.borrow().clone()) {
+        with_state(&weak, AppState::on_chrome_sheet);
+    }
+}
+
 /// Makes each panel's key status and key monitor match its state, on a later main-queue turn: a panel that wants keys takes
 /// them; one that stopped wanting them hands them back with `orderOut` + `orderFrontRegardless` (Swift `main.swift:77-108`).
 fn schedule_key_sync(weak: &WeakState) {
@@ -2017,6 +2065,7 @@ fn start() -> Running {
         chrome: None,
         chrome_front: Default::default(),
         chromes: Default::default(),
+        chrome_due: None,
     }));
     let weak = Rc::downgrade(&shared);
     APP.with(|a| *a.borrow_mut() = Some(weak.clone()));

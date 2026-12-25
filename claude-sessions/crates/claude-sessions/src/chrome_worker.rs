@@ -2,7 +2,7 @@
 //! the front app. It runs one job at a time, off the main thread, because AX and the socket calls block.
 
 use crate::app::spawn_named;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -54,6 +54,54 @@ pub fn may_press() -> bool {
 /// What one run came to, and the sessions connected to Chrome after it.
 type RunResult = (Option<Outcome>, BTreeSet<String>);
 
+/// What made a job go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trigger {
+    /// Chrome made a sheet or a window.
+    Event,
+    /// The fallback, every other tick.
+    Tick,
+}
+
+/// Whether a job goes now, as which trigger and from when its times count. `due` is the event no job has gone for yet;
+/// it is served on any tick, the fallback only on an even one.
+pub fn next_job(
+    even_tick: bool,
+    due: Option<SystemTime>,
+    idle: bool,
+    reachable: bool,
+    now: SystemTime,
+) -> Option<(Trigger, SystemTime)> {
+    if !(idle && reachable) {
+        return None;
+    }
+    due.map(|since| (Trigger::Event, since))
+        .or_else(|| even_tick.then_some((Trigger::Tick, now)))
+}
+
+/// The watch of one Chrome, kept across jobs: its pid and the watch.
+struct Watched<W>(Option<(i32, W)>);
+
+impl<W> Default for Watched<W> {
+    fn default() -> Self {
+        Watched(None)
+    }
+}
+
+impl<W> Watched<W> {
+    /// Keeps the watch of `chrome`, or drops it and makes one with `new`; a failed one is tried again next time. Without
+    /// the permission none is kept.
+    fn follow(&mut self, chrome: i32, trusted: bool, new: impl FnOnce(i32) -> Option<W>) {
+        if trusted && self.0.as_ref().is_some_and(|w| w.0 == chrome) {
+            return;
+        }
+        self.0 = None;
+        if trusted {
+            self.0 = new(chrome).map(|watch| (chrome, watch));
+        }
+    }
+}
+
 /// What one run works on, taken on the main thread.
 pub struct Job {
     pub mcps: Vec<Mcp>,
@@ -63,6 +111,9 @@ pub struct Job {
     pub chromes: Vec<i32>,
     /// The app to give the front back to, from [`Front::before`].
     pub front: Option<i32>,
+    pub trigger: Trigger,
+    /// When the main thread got the event or the tick.
+    pub since: SystemTime,
 }
 
 /// Which app was in front before a dialog pulled Chrome there, over ticks on which no job could be sent.
@@ -130,6 +181,11 @@ impl Chromes {
         self.left -= 1;
         &self.pids
     }
+
+    /// The list of the last tick, without counting one.
+    pub fn current(&self) -> &[i32] {
+        &self.pids
+    }
 }
 
 /// The Chrome an MCP of the job is connected to; none connected -> the first.
@@ -163,7 +219,8 @@ impl Drop for ChromeWorker {
 }
 
 impl ChromeWorker {
-    pub fn start() -> Option<ChromeWorker> {
+    /// `on_sheet` runs on the main thread when the watched Chrome makes a sheet or a window.
+    pub fn start(on_sheet: fn()) -> Option<ChromeWorker> {
         let (jobs, job_rx) = channel::<Job>();
         let (result_tx, results) = channel();
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -173,11 +230,40 @@ impl ChromeWorker {
             let mut env = RealEnv::new(env_cancelled);
             let mut state = State::default();
             let mut was_missing = false;
+            let mut watched = Watched::default();
+            // The Chromes a failed watch was already logged for.
+            let mut unwatchable = HashSet::new();
             for mut job in job_rx {
                 let mcps = std::mem::take(&mut job.mcps);
                 env.chrome = pick_chrome(&job.chromes, &mcps);
                 env.job = job;
+                let trusted = env.trusted();
+                watched.follow(env.chrome, trusted, |pid| {
+                    let watch = ax::SheetWatch::new(pid, on_sheet);
+                    if watch.is_none() && unwatchable.insert(pid) {
+                        eprintln!("chrome-allow: cannot watch Chrome {pid}");
+                    }
+                    watch
+                });
                 let outcome = run_once(&mut env, &mcps, &mut state);
+                if let Some(timing) = state.timing {
+                    let ms = |at: SystemTime| {
+                        at.duration_since(env.job.since)
+                            .unwrap_or_default()
+                            .as_millis()
+                    };
+                    eprintln!(
+                        "chrome-allow: timing trigger={} found_ms={} pressed_ms={} closed_ms={} presses={}",
+                        match env.job.trigger {
+                            Trigger::Event => "event",
+                            Trigger::Tick => "tick",
+                        },
+                        ms(timing.found),
+                        ms(timing.pressed),
+                        ms(timing.closed),
+                        timing.presses,
+                    );
+                }
                 let missing = !ax::trusted();
                 if missing && !was_missing {
                     eprintln!("chrome-allow: {:?}", Outcome::NoPermission);
@@ -257,6 +343,8 @@ struct RealEnv {
     dialogs: Vec<(u64, ax::AllowDialog)>,
     /// The number of the dialog `dialog` last returned.
     dialog: Option<u64>,
+    /// The last number `dialog` returned, kept while a look finds nothing: a pressed dialog is still asked about.
+    kept: Option<u64>,
     next_dialog: u64,
     infobar: Option<ax::Infobar>,
 }
@@ -270,10 +358,13 @@ impl RealEnv {
                 live: HashMap::new(),
                 chromes: Vec::new(),
                 front: None,
+                trigger: Trigger::Tick,
+                since: SystemTime::UNIX_EPOCH,
             },
             chrome: 0,
             dialogs: Vec::new(),
             dialog: None,
+            kept: None,
             next_dialog: 0,
             infobar: None,
         }
@@ -357,9 +448,10 @@ impl Env for RealEnv {
             self.dialogs.push((self.next_dialog, dialog));
             self.next_dialog
         });
-        let last = self.dialog;
+        self.kept = self.dialog.or(self.kept);
+        let kept = self.kept;
         self.dialogs
-            .retain(|d| skip.contains(&d.0) || Some(d.0) == last);
+            .retain(|d| skip.contains(&d.0) || Some(d.0) == kept);
         self.dialog
     }
 
@@ -620,5 +712,68 @@ mod tests {
         // No job for a while (no MCP), then one.
         front.see(Some(501), &[CHROME, 501], at(11));
         assert_eq!(front.before(at(11)), None);
+    }
+
+    /// The watch after following `chrome`, with the pids `new` was asked for.
+    fn follow(watched: &mut Watched<i32>, chrome: i32, made: Option<i32>) -> Vec<i32> {
+        let mut asked = Vec::new();
+        watched.follow(chrome, true, |pid| {
+            asked.push(pid);
+            made
+        });
+        asked
+    }
+
+    #[test]
+    fn the_same_pid_keeps_the_watch() {
+        let mut watched = Watched::default();
+        assert_eq!(follow(&mut watched, CHROME, Some(1)), [CHROME]);
+        assert!(follow(&mut watched, CHROME, Some(2)).is_empty());
+        assert_eq!(watched.0, Some((CHROME, 1)));
+    }
+
+    #[test]
+    fn a_new_chrome_pid_replaces_the_watch() {
+        let mut watched = Watched::default();
+        follow(&mut watched, CHROME, Some(1));
+        assert_eq!(follow(&mut watched, 501, Some(2)), [501]);
+        assert_eq!(watched.0, Some((501, 2)));
+    }
+
+    #[test]
+    fn a_failed_watch_is_tried_again() {
+        let mut watched = Watched::default();
+        follow(&mut watched, CHROME, None);
+        assert_eq!(watched.0, None);
+        assert_eq!(follow(&mut watched, CHROME, Some(1)), [CHROME]);
+        assert_eq!(watched.0, Some((CHROME, 1)));
+    }
+
+    #[test]
+    fn no_permission_drops_the_watch() {
+        let mut watched = Watched::default();
+        follow(&mut watched, CHROME, Some(1));
+        watched.follow(CHROME, false, |_| {
+            panic!("registered without the permission")
+        });
+        assert_eq!(watched.0, None);
+    }
+
+    #[test]
+    fn an_event_while_busy_is_sent_on_the_next_idle_tick() {
+        let at = |secs| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+        let due = Some(at(1));
+        assert_eq!(next_job(false, due, false, true, at(1)), None);
+        assert_eq!(next_job(true, due, false, true, at(2)), None);
+        assert_eq!(
+            next_job(false, due, true, true, at(3)),
+            Some((Trigger::Event, at(1)))
+        );
+        assert_eq!(next_job(false, None, true, true, at(3)), None);
+        assert_eq!(
+            next_job(true, None, true, true, at(4)),
+            Some((Trigger::Tick, at(4)))
+        );
+        assert_eq!(next_job(true, due, true, false, at(4)), None);
     }
 }
