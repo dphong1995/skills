@@ -226,7 +226,10 @@ pub struct Store {
     last_focused: Option<String>,
     pids: HashMap<String, i32>,
     /// Live claudes of the last refresh without a tab row (sessionId -> pid): unwatched background jobs and hidden viewers.
+    /// Only for `live_pids` (the process table); Chrome ownership uses `claudes`.
     hidden_pids: HashMap<String, i32>,
+    /// Every running, non-spare claude of the last refresh (pid -> sessionId), before rows are hidden or deduped.
+    claudes: HashMap<i32, String>,
     /// `claude agents --json` as last fetched with the files it was sent for; a failed fetch keeps it.
     agents: Option<(Vec<AgentEntry>, AgentsSent)>,
     /// The parsed, non-spare session files the last refresh saw, and those at the last fetch attempt.
@@ -327,6 +330,7 @@ impl Store {
             last_focused: None,
             pids: HashMap::new(),
             hidden_pids: HashMap::new(),
+            claudes: HashMap::new(),
             agents: None,
             agent_keys: BTreeSet::new(),
             agents_tried: None,
@@ -587,6 +591,12 @@ impl Store {
         let mut pids = self.hidden_pids.clone();
         pids.extend(self.pids.iter().map(|(k, v)| (k.clone(), *v)));
         pids
+    }
+
+    /// Claude pid -> session id of every running, non-spare session file, as of the last refresh. A conversation
+    /// open in several processes has one entry for each.
+    pub fn claudes(&self) -> HashMap<i32, String> {
+        self.claudes.clone()
     }
 
     /// Whether any of `targets` is still listed in the current table.

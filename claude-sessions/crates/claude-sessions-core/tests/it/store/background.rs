@@ -453,23 +453,33 @@ fn processes_of_an_unwatched_job_are_not_leftovers() {
     kids.into_iter().for_each(end);
 }
 
-/// A viewer has no row, but its claude runs on with its MCP servers: a connection of theirs to Chrome is Claude's.
+/// A viewer has no row, but its claude runs on: its processes stay with a live session, and its connections to Chrome
+/// are Claude's.
 #[test]
 fn hidden_viewer_still_counts_as_a_live_claude() {
     let (dir, projects) = (make_temp_dir(), make_temp_dir());
     let mut store = with_projects(dir.path(), projects.path());
     let kids = four();
     tabs(dir.path(), projects.path(), &kids);
-    let pid = Some(kids[0].id() as i32);
+    let viewer_pid = kids[0].id() as i32;
+    let pid = Some(viewer_pid);
     // Hidden by the session files.
     store.refresh(SystemTime::now());
     assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
     assert_eq!(store.live_pids().get(VIEWER).copied(), pid);
+    assert_eq!(
+        store.claudes().get(&viewer_pid).map(String::as_str),
+        Some(VIEWER)
+    );
     // Hidden by the agents list.
     set_list(&mut store, &[ORPHAN, PLAIN]);
     store.refresh(SystemTime::now());
     assert_eq!(names(&store), ["role_home", "skills-repo-12"]);
     assert_eq!(store.live_pids().get(VIEWER).copied(), pid);
+    assert_eq!(
+        store.claudes().get(&viewer_pid).map(String::as_str),
+        Some(VIEWER)
+    );
     kids.into_iter().for_each(end);
 }
 
@@ -546,4 +556,46 @@ fn only_background_jobs_keep_the_widget_shown() {
     assert_eq!(store.snapshot().background.len(), 1);
     assert!(!store.hidden());
     end(a);
+}
+
+#[test]
+fn every_running_claude_is_listed_by_pid() {
+    let (dir, projects) = (make_temp_dir(), make_temp_dir());
+    let mut store = with_projects(dir.path(), projects.path());
+    let mut kids: Vec<Child> = (0..6).map(|_| sleeper()).collect();
+    let pids: Vec<i32> = kids.iter().map(|k| k.id() as i32).collect();
+    // One conversation in two processes; `old` has the earlier status.
+    for (file, pid, at) in [("old", pids[0], 1_000.0), ("new", pids[1], 9_000.0)] {
+        put_json(
+            dir.path(),
+            file,
+            json!({"pid": pid, "sessionId": PLAIN, "kind": "interactive", "name": file, "status": "idle",
+                "statusUpdatedAt": at, "entrypoint": "cli"}),
+        );
+    }
+    viewer(dir.path(), pids[2], "idle");
+    job(dir.path(), pids[3], "idle");
+    orphan(dir.path(), pids[4]);
+    put_json(
+        dir.path(),
+        "spare",
+        json!({"pid": pids[5], "sessionId": "spare", "spare": true}),
+    );
+    store.refresh(SystemTime::now());
+    assert_eq!(names(&store), ["new", "role_home"]);
+    let claude = |pid: i32, id: &str| (pid, id.to_string());
+    let mut all = std::collections::HashMap::from([
+        claude(pids[0], PLAIN),
+        claude(pids[1], PLAIN),
+        claude(pids[2], VIEWER),
+        claude(pids[3], JOB),
+        claude(pids[4], ORPHAN),
+    ]);
+    assert_eq!(store.claudes(), all);
+    assert_eq!(store.live_pids().get(PLAIN), Some(&pids[1]));
+    end(kids.remove(0));
+    store.refresh(SystemTime::now());
+    all.remove(&pids[0]);
+    assert_eq!(store.claudes(), all);
+    kids.into_iter().for_each(end);
 }

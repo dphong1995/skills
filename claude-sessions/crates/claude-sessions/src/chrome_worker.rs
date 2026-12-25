@@ -137,8 +137,8 @@ fn first_dialog<T>(pids: &[i32], find: impl FnMut(i32) -> Option<T>) -> Option<T
 /// What one run works on, taken on the main thread.
 pub struct Job {
     pub mcps: Vec<Mcp>,
-    /// Session id -> claude pid, for a rescan.
-    pub live: HashMap<String, i32>,
+    /// Claude pid -> session id, for a rescan.
+    pub claudes: HashMap<i32, String>,
     /// The running Chromes.
     pub chromes: Vec<i32>,
     /// The running shims of Chrome's web apps.
@@ -390,7 +390,7 @@ impl RealEnv {
             cancelled,
             job: Job {
                 mcps: Vec::new(),
-                live: HashMap::new(),
+                claudes: HashMap::new(),
                 chromes: Vec::new(),
                 shims: Vec::new(),
                 front: None,
@@ -462,7 +462,7 @@ impl Env for RealEnv {
     fn rescan(&mut self) -> Vec<Mcp> {
         // A new `Scanner`: its argv cache is keyed by pid and start time, so a kept one could judge a process by the
         // argv from before an exec.
-        claude_mcps(&Scanner::new().scan(), &self.job.live)
+        claude_mcps(&Scanner::new().scan(), &self.job.claudes)
     }
 
     fn owner(&mut self, peer: Peer) -> Option<(i32, String)> {

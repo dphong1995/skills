@@ -248,9 +248,12 @@ fn read_credentials() -> Receiver<Credentials> {
 /// Chrome's web apps.
 type Scanned = (ProcTable, Vec<Mcp>, Vec<i32>);
 
-/// The process scanner's worker thread: one job (the live `session id -> claude pid` map) in, one `Scanned` out.
+/// What one scan needs: `Store::live_pids` for the process table and `Store::claudes` for the MCPs.
+type ScanJob = (HashMap<String, i32>, HashMap<i32, String>);
+
+/// The process scanner's worker thread: one `ScanJob` in, one `Scanned` out.
 struct ProcScan {
-    jobs: Sender<HashMap<String, i32>>,
+    jobs: Sender<ScanJob>,
     tables: Receiver<Scanned>,
     /// Of the last scan.
     mcps: Vec<Mcp>,
@@ -264,17 +267,21 @@ struct ProcScan {
 
 /// Starts the thread that owns the `Scanner` and the `ProcModel`; the tick sends jobs and picks the tables up.
 fn start_procscan() -> Option<ProcScan> {
-    let (jobs, job_rx) = channel::<HashMap<String, i32>>();
+    let (jobs, job_rx) = channel::<ScanJob>();
     let (table_tx, tables) = channel();
     let spawned = std::thread::Builder::new()
         .name("claude-sessions.procscan".into())
         .spawn(move || {
             let (mut scanner, mut model) = (Scanner::new(), ProcModel::default());
-            for live in job_rx {
+            for (live, claudes) in job_rx {
                 let scan = scanner.scan();
                 let mut shims = shim_candidates(&scan);
                 shims.retain(|&pid| workspace::is_chrome_shim(pid));
-                let scanned = (model.update(&scan, &live), claude_mcps(&scan, &live), shims);
+                let scanned = (
+                    model.update(&scan, &live),
+                    claude_mcps(&scan, &claudes),
+                    shims,
+                );
                 if table_tx.send(scanned).is_err() {
                     break;
                 }
@@ -313,7 +320,11 @@ fn step_scan(scan: &mut ProcScan, store: &mut Store, ticks: u64) -> bool {
     }
     let due = ticks.is_multiple_of(SCAN_EVERY_TICKS) || scan.rescan;
     if due && !scan.in_flight {
-        if scan.jobs.send(store.live_pids()).is_err() {
+        if scan
+            .jobs
+            .send((store.live_pids(), store.claudes()))
+            .is_err()
+        {
             return false;
         }
         scan.in_flight = true;
@@ -675,7 +686,7 @@ impl AppState {
         self.chrome_due = None;
         worker.send(chrome_worker::Job {
             mcps: mcps.to_vec(),
-            live: self.store.live_pids(),
+            claudes: self.store.claudes(),
             chromes: chromes.to_vec(),
             shims: shims.to_vec(),
             front: self.chrome_front.before(Instant::now()),
@@ -2146,7 +2157,7 @@ mod tests {
         assert_eq!(*shared.borrow(), 1);
     }
 
-    fn scan_pair() -> (ProcScan, Receiver<HashMap<String, i32>>, Sender<Scanned>) {
+    fn scan_pair() -> (ProcScan, Receiver<ScanJob>, Sender<Scanned>) {
         let (jobs, job_rx) = channel();
         let (table_tx, tables) = channel();
         let scan = ProcScan {
@@ -2222,6 +2233,18 @@ mod tests {
         let mut store = empty_store(dir);
         store.refresh(SystemTime::now());
         store
+    }
+
+    #[test]
+    fn step_scan_job_holds_the_live_pids_and_every_claude() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = store_with_sessions(dir.path(), &["s"]);
+        let (mut scan, job_rx, _table_tx) = scan_pair();
+        assert!(step_scan(&mut scan, &mut store, 0));
+        let (live, claudes) = job_rx.try_recv().unwrap();
+        assert_eq!(live, store.live_pids());
+        assert_eq!(claudes, store.claudes());
+        assert!(!claudes.is_empty());
     }
 
     fn entry(id: &str) -> AgentEntry {

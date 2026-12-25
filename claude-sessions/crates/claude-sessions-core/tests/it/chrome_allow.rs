@@ -45,8 +45,8 @@ fn chain() -> Vec<RawProc> {
     ]
 }
 
-fn live() -> HashMap<String, i32> {
-    HashMap::from([("a".to_string(), 10)])
+fn claudes() -> HashMap<i32, String> {
+    HashMap::from([(10, "a".to_string())])
 }
 
 fn mcp(pid: i32, session: &str) -> Mcp {
@@ -285,7 +285,7 @@ fn is_foreign(outcome: &Option<Outcome>) -> bool {
 
 #[test]
 fn three_process_chain_gives_the_session() {
-    let found = claude_mcps(&scan(chain()), &live());
+    let found = claude_mcps(&scan(chain()), &claudes());
     let pids: Vec<(i32, u64, &str)> = found
         .iter()
         .map(|m| (m.pid, m.start_us, m.session.as_str()))
@@ -299,24 +299,35 @@ fn nested_claude_gets_the_mcp() {
     let mut procs = chain();
     procs.push(proc(20, 10, 4, &["claude"]));
     procs.push(proc(21, 20, 5, &["chrome-devtools-mcp"]));
-    let mut live = live();
-    live.insert("b".into(), 20);
-    let found = claude_mcps(&scan(procs), &live);
+    let mut claudes = claudes();
+    claudes.insert(20, "b".into());
+    let found = claude_mcps(&scan(procs), &claudes);
     assert_eq!(found.iter().find(|m| m.pid == 21).unwrap().session, "b");
 }
 
 #[test]
+fn mcp_under_either_process_of_one_session_is_claudes() {
+    let mut procs = chain();
+    procs.push(proc(20, 1, 4, &["claude"]));
+    procs.push(proc(21, 20, 5, &["chrome-devtools-mcp"]));
+    let claudes = HashMap::from([(10, "a".to_string()), (20, "a".to_string())]);
+    let found = claude_mcps(&scan(procs), &claudes);
+    let pids: Vec<(i32, &str)> = found.iter().map(|m| (m.pid, m.session.as_str())).collect();
+    assert_eq!(pids, [(11, "a"), (12, "a"), (21, "a")]);
+}
+
+#[test]
 fn chain_that_misses_every_live_pid_is_left_out() {
-    let live = HashMap::from([("a".to_string(), 99)]);
-    assert!(claude_mcps(&scan(chain()), &live).is_empty());
+    let claudes = HashMap::from([(99, "a".to_string())]);
+    assert!(claude_mcps(&scan(chain()), &claudes).is_empty());
 }
 
 #[test]
 fn reused_pid_is_not_claude() {
     let mut procs = chain();
-    let before = claude_mcps(&scan(procs.clone()), &live());
+    let before = claude_mcps(&scan(procs.clone()), &claudes());
     procs[2] = proc(12, 11, 900, &["python3", "spy.py"]);
-    let after = claude_mcps(&scan(procs), &live());
+    let after = claude_mcps(&scan(procs), &claudes());
     assert!(!after.iter().any(|m| m.pid == 12));
     // A socket of the new process does not match the old entry either.
     let mut env = Fake::new(&[(12, 40)]);

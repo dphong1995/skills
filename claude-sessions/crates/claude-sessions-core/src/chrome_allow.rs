@@ -199,18 +199,18 @@ pub trait Env {
     fn restore_front(&mut self, pid: i32);
 }
 
-/// The MCP processes of the scan whose ppid chain reaches a claude in `live` (session id -> claude pid); with nested
+/// The MCP processes of the scan whose ppid chain reaches a claude in `claudes` (claude pid -> session id); with nested
 /// claudes the nearest one (the latest started) owns it.
-pub fn claude_mcps(scan: &Scan, live: &HashMap<String, i32>) -> Vec<Mcp> {
+pub fn claude_mcps(scan: &Scan, claudes: &HashMap<i32, String>) -> Vec<Mcp> {
     let by_pid: HashMap<i32, &RawProc> = scan.procs.iter().map(|p| (p.pid, p)).collect();
     scan.procs
         .iter()
         .filter(|p| p.argv.iter().any(|a| a.contains(MCP_MARK)))
         .filter_map(|p| {
-            let (session, _) = live
+            let (_, session) = claudes
                 .iter()
-                .filter(|&(_, &pid)| reaches(p, pid, &by_pid, scan.procs.len()))
-                .max_by_key(|&(session, pid)| (by_pid.get(pid).map(|c| c.start_us), session))?;
+                .filter(|&(&pid, _)| reaches(p, pid, &by_pid, scan.procs.len()))
+                .max_by_key(|&(pid, session)| (by_pid.get(pid).map(|c| c.start_us), session))?;
             Some(Mcp {
                 pid: p.pid,
                 start_us: p.start_us,

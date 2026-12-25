@@ -74,6 +74,7 @@ impl Store {
         }
         self.session_json.retain(|k, _| seen_files.contains(k));
         self.agent_keys = agent_keys;
+        self.claudes = bases.iter().map(|s| (s.pid, s.id.clone())).collect();
         let is_job = |s: &Session| s.kind.as_deref() == Some("bg") && s.job_id.is_some();
         // A watched job is an ordinary row (a tab shows it); only an unwatched job goes to `background`.
         let watched_job_live = bases.iter().any(|s| is_job(s) && !s.unwatched);
