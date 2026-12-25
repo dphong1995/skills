@@ -476,13 +476,16 @@ Hành vi khi bật:
   `Allow` (tối đa 3 lần). Hộp thoại thường đóng sau khoảng 0,7 giây: macOS báo cho widget ngay khi Chrome mở hộp thoại
   (sự kiện Accessibility), và nếu lỡ sự kiện thì nhịp kiểm kết nối 2 giây một lần vẫn bắt được. Nếu Chrome
   bị kéo lên trước thì app bạn đang dùng được đưa trở lại, trừ khi Chrome đã ở trước khoảng 2 giây trở lên.
+- Hộp thoại hiện trong cửa sổ của một web app cài từ Chrome (ví dụ TikTok) cũng được nhấn như vậy, và web app bị kéo
+  lên trước được tính như Chrome khi đưa app trở lại. Web app vừa mở vài giây trước có thể chưa được nhận ra, phải đợi
+  widget quét lại tiến trình.
 - Cửa sổ Chrome đang ở Space khác (ví dụ bạn dùng app toàn màn hình) thì widget chỉ thấy hộp thoại trong cửa sổ Chrome
   được dùng gần nhất, và nhấn nhanh như bình thường. Hộp thoại ở cửa sổ khác thì chưa thấy: trong tối đa 60 giây, khi kết nối còn mở, widget vẫn xem lại và nhấn ngay khi thấy (lúc này không đổi app đang ở trước). Thanh báo
   tự động hoá cũng được tìm lại như vậy.
 - Thẻ của phiên đang nối với Chrome có dòng xanh `✓ Phiên này đang dùng Chrome` ở bên trái chân thẻ (dòng cuối của thẻ, dưới một đường kẻ mảnh), còn nguyên suốt lúc kết nối còn mở, kể cả sau khi mở lại widget hoặc khi bạn tự nhấn `Allow` (kết nối được tính khi widget đã nhấn cho nó, hoặc có quyền Accessibility và không còn hộp thoại nào đang mở). Dòng mất khi kết nối đóng, đóng Chrome hoặc tắt công tắc. Sau `/clear` dòng ẩn đến khi cuộc trò chuyện mới hoặc một agent của nó dùng Chrome, dù kết nối vẫn mở và Chrome không hỏi `Allow` lại. Mất quyền Accessibility thì phiên mới không được thêm vào, phiên đã hiện giữ tới khi ngắt. Hộp thoại nằm ở Space khác, trong một cửa sổ Chrome không phải cửa sổ dùng gần nhất, thì dòng có thể hiện sớm, trước khi bạn nhấn `Allow`. Dòng dưới công tắc ghi lần gần nhất: giờ và tên phiên,
   hoặc vì sao không nhấn.
-- Widget cũng đóng (nút ×) thanh `Chrome is being controlled by automated test software`, theo cùng quy tắc chủ kết
-  nối. Đóng rồi thì trong Chrome không còn dấu hiệu nào cho biết Claude đang điều khiển.
+- Widget cũng đóng (nút ×) thanh `Chrome is being controlled by automated test software`, kể cả trong cửa sổ web app,
+  theo cùng quy tắc chủ kết nối. Đóng rồi thì trong Chrome không còn dấu hiệu nào cho biết Claude đang điều khiển.
 
 Khi nào widget không nhấn (bạn tự quyết trên hộp thoại):
 
@@ -491,6 +494,8 @@ Khi nào widget không nhấn (bạn tự quyết trên hộp thoại):
   được để bạn quyết.
 - Hộp thoại vẫn không đóng sau 3 lần nhấn: widget không nhấn hộp đó nữa; hộp thoại khác vẫn được nhấn.
 - `chrome-devtools-mcp` không thuộc phiên Claude nào mà widget biết.
+- Đang chạy từ 2 Chrome trở lên và hộp thoại nằm trong cửa sổ của web app (không biết web app thuộc Chrome nào). Thanh
+  báo tự động hoá trong cửa sổ đó cũng được để nguyên.
 - Chưa cấp quyền điều khiển máy (Accessibility).
 - Chrome không dùng giao diện tiếng Anh (widget nhận hộp thoại theo chữ tiếng Anh), hoặc không phải Google Chrome bản
   thường.

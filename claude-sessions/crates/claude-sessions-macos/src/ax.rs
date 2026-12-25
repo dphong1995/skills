@@ -231,11 +231,11 @@ impl AllowDialog {
     }
 }
 
-/// The dialog among the windows and sheets, or in the focused window, of the Chrome with this pid: the text `Allow remote debugging?` and the
-/// buttons titled exactly `Allow` and `Cancel`. The dialogs in `skip` are passed over. `None` without the
-/// permission.
-pub fn find_allow_dialog(chrome_pid: i32, skip: &[&AllowDialog]) -> Option<AllowDialog> {
-    let app = app_element(chrome_pid)?;
+/// The dialog among the windows and sheets, or in the focused window, of the Chrome or web app shim with this pid: the
+/// text `Allow remote debugging?` and the buttons titled exactly `Allow` and `Cancel`. The dialogs in `skip` are passed
+/// over. `None` without the permission.
+pub fn find_allow_dialog(pid: i32, skip: &[&AllowDialog]) -> Option<AllowDialog> {
+    let app = app_element(pid)?;
     let skipped = |button: &Element| skip.iter().any(|d| d.button == *button);
     let focused = || attribute(&app, "AXFocusedWindow");
     listed_or_focused(elements(&app, "AXWindows"), focused, &skipped)
@@ -340,12 +340,12 @@ impl Infobar {
     }
 }
 
-/// The infobar with the text `Chrome is being controlled by automated test software` in a window of the Chrome with
-/// this pid, and its close button. `None` without the permission.
-pub fn find_automation_infobar(chrome_pid: i32) -> Option<Infobar> {
-    let app = app_element(chrome_pid)?;
+/// The infobar with the text `Chrome is being controlled by automated test software` in a window of the first of these
+/// processes (a Chrome and the shims of its web apps) that has one, and its close button. `None` without the permission.
+pub fn find_automation_infobar(pids: &[i32]) -> Option<Infobar> {
     let mut no_close = false;
-    for window in elements(&app, "AXWindows") {
+    let apps = pids.iter().filter_map(|&pid| app_element(pid));
+    for window in apps.flat_map(|app| elements(&app, "AXWindows")) {
         let Some(label) = find_infobar_text(&window, 0) else {
             continue;
         };

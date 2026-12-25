@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 use claude_sessions_core::action::Action;
 use claude_sessions_core::agents::{self, AgentEntry, AgentsSent};
 use claude_sessions_core::bitbucket::{BitbucketClient, CredentialReloading};
-use claude_sessions_core::chrome_allow::{Mcp, claude_mcps};
+use claude_sessions_core::chrome_allow::{Mcp, claude_mcps, shim_candidates};
 use claude_sessions_core::closed_sessions::ClosedStore;
 use claude_sessions_core::cmux;
 use claude_sessions_core::credentials::{self, Service};
@@ -244,8 +244,9 @@ fn read_credentials() -> Receiver<Credentials> {
     rx
 }
 
-/// What one scan gives: the process table and the `chrome-devtools-mcp` processes of live sessions.
-type Scanned = (ProcTable, Vec<Mcp>);
+/// What one scan gives: the process table, the `chrome-devtools-mcp` processes of live sessions and the shims of
+/// Chrome's web apps.
+type Scanned = (ProcTable, Vec<Mcp>, Vec<i32>);
 
 /// The process scanner's worker thread: one job (the live `session id -> claude pid` map) in, one `Scanned` out.
 struct ProcScan {
@@ -253,6 +254,8 @@ struct ProcScan {
     tables: Receiver<Scanned>,
     /// Of the last scan.
     mcps: Vec<Mcp>,
+    /// Of the last scan.
+    shims: Vec<i32>,
     /// A scan job was sent and its table has not come back yet; at most one runs at a time.
     in_flight: bool,
     /// A kill finished: scan on the next tick instead of waiting for the 5th.
@@ -269,7 +272,9 @@ fn start_procscan() -> Option<ProcScan> {
             let (mut scanner, mut model) = (Scanner::new(), ProcModel::default());
             for live in job_rx {
                 let scan = scanner.scan();
-                let scanned = (model.update(&scan, &live), claude_mcps(&scan, &live));
+                let mut shims = shim_candidates(&scan);
+                shims.retain(|&pid| workspace::is_chrome_shim(pid));
+                let scanned = (model.update(&scan, &live), claude_mcps(&scan, &live), shims);
                 if table_tx.send(scanned).is_err() {
                     break;
                 }
@@ -280,6 +285,7 @@ fn start_procscan() -> Option<ProcScan> {
             jobs,
             tables,
             mcps: Vec::new(),
+            shims: Vec::new(),
             in_flight: false,
             rescan: false,
         }),
@@ -295,9 +301,10 @@ fn start_procscan() -> Option<ProcScan> {
 fn step_scan(scan: &mut ProcScan, store: &mut Store, ticks: u64) -> bool {
     loop {
         match scan.tables.try_recv() {
-            Ok((table, mcps)) => {
+            Ok((table, mcps, shims)) => {
                 scan.in_flight = false;
                 scan.mcps = mcps;
+                scan.shims = shims;
                 store.set_procs(table);
             }
             Err(TryRecvError::Empty) => break,
@@ -618,29 +625,35 @@ impl AppState {
             self.chrome = ChromeWorker::start(chrome_sheet);
         }
         let front = workspace::frontmost_pid();
-        let chromes = self.chromes.at(front, workspace::chrome_pids);
-        self.chrome_front.see(front, chromes, Instant::now());
+        self.chromes.at(front, workspace::chrome_pids);
+        self.see_front(front);
         // The fallback goes every other tick: a new connection is still seen within about 2 s, and the thread wakes half
         // as often. The front app is noted on every tick, so a dialog's jump is at most one tick old when the job goes.
         self.send_chrome_job(self.ticks.is_multiple_of(2));
     }
 
-    /// The watched Chrome made a sheet or a window, which may be the dialog: sends a job at once, or on the first tick
-    /// the thread is idle. Nothing is pressed because of this; the run checks the connections as on any tick.
+    /// Notes the app in front for the give-back; the shims of Chrome's web apps count as Chrome.
+    fn see_front(&mut self, front: Option<i32>) {
+        let shims = self.procscan.as_ref().map_or(&[][..], |s| &s.shims);
+        let pids = chrome_worker::ui_pids(self.chromes.current(), shims);
+        self.chrome_front.see(front, &pids, Instant::now());
+    }
+
+    /// A watched Chrome or web app shim made a sheet or a window, which may be the dialog: sends a job at once, or on the
+    /// first tick the thread is idle. Nothing is pressed because of this; the run checks the connections as on any tick.
     fn on_chrome_sheet(&mut self) {
         if !self.chrome_on() {
             return;
         }
         self.chrome_due.get_or_insert_with(SystemTime::now);
-        let front = workspace::frontmost_pid();
-        self.chrome_front
-            .see(front, self.chromes.current(), Instant::now());
+        self.see_front(workspace::frontmost_pid());
         self.send_chrome_job(false);
     }
 
     /// Takes the finished runs into the store, and sends a job when one is due and the thread is idle.
     fn send_chrome_job(&mut self, even_tick: bool) {
         let mcps = self.procscan.as_ref().map_or(&[][..], |s| &s.mcps);
+        let shims = self.procscan.as_ref().map_or(&[][..], |s| &s.shims);
         let chromes = self.chromes.current();
         let reachable = chrome_worker::settle(&mut self.chrome, &mut self.store, mcps, chromes);
         // With nothing to reach, the event is not kept for a later, unrelated job.
@@ -664,6 +677,7 @@ impl AppState {
             mcps: mcps.to_vec(),
             live: self.store.live_pids(),
             chromes: chromes.to_vec(),
+            shims: shims.to_vec(),
             front: self.chrome_front.before(Instant::now()),
             trigger,
             since,
@@ -2139,6 +2153,7 @@ mod tests {
             jobs,
             tables,
             mcps: Vec::new(),
+            shims: Vec::new(),
             in_flight: false,
             rescan: false,
         };
@@ -2166,8 +2181,11 @@ mod tests {
         assert!(scan.in_flight);
         assert!(step_scan(&mut scan, &mut store, 5));
         assert!(job_rx.try_recv().is_err(), "one job at a time");
-        table_tx.send(Scanned::default()).unwrap();
+        table_tx
+            .send((ProcTable::default(), Vec::new(), vec![7]))
+            .unwrap();
         assert!(step_scan(&mut scan, &mut store, 6), "a table came back");
+        assert_eq!(scan.shims, [7]);
         assert!(!scan.in_flight);
         drop(job_rx);
         assert!(

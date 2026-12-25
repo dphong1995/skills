@@ -10,6 +10,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, SystemTime};
 
 const MCP_MARK: &str = "chrome-devtools-mcp";
+const SHIM_COMM: &str = "app_mode_loader";
 /// How long a dialog or the infobar is looked for after the connections changed.
 const LOOK_FOR: Duration = Duration::from_secs(3);
 /// How long one that was not found then stays pending, with one look per run. AX lists no window of a Chrome that is on
@@ -190,7 +191,8 @@ pub trait Env {
     fn close_infobar(&mut self);
     fn now(&mut self) -> SystemTime;
     fn wait(&mut self, time: Duration);
-    fn chrome_pid(&self) -> i32;
+    /// Whether `pid` is this Chrome: its own process, or a shim showing one of its web app windows.
+    fn is_chrome(&self, pid: i32) -> bool;
     /// The app in front before the dialog showed.
     fn front_before(&self) -> Option<i32>;
     fn front_app(&mut self) -> Option<i32>;
@@ -215,6 +217,15 @@ pub fn claude_mcps(scan: &Scan, live: &HashMap<String, i32>) -> Vec<Mcp> {
                 session: session.clone(),
             })
         })
+        .collect()
+}
+
+/// The processes that may be a Chrome web app's shim, which shows that app's windows; the bundle id tells which are.
+pub fn shim_candidates(scan: &Scan) -> Vec<i32> {
+    scan.procs
+        .iter()
+        .filter(|p| p.comm == SHIM_COMM)
+        .map(|p| p.pid)
         .collect()
 }
 
@@ -596,11 +607,10 @@ fn handle_dialogs(
     // A client that no ownership check saw stays unknown, so the next run takes it as new.
     current.retain(|c| state.known.contains(c) || seen.contains(c));
     state.known = current;
-    let chrome = env.chrome_pid();
     if !late
         && let Some(previous) = env.front_before()
-        && previous != chrome
-        && env.front_app() == Some(chrome)
+        && !env.is_chrome(previous)
+        && env.front_app().is_some_and(|pid| env.is_chrome(pid))
     {
         env.restore_front(previous);
     }

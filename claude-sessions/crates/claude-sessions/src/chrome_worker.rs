@@ -79,27 +79,59 @@ pub fn next_job(
         .or_else(|| even_tick.then_some((Trigger::Tick, now)))
 }
 
-/// The watch of one Chrome, kept across jobs: its pid and the watch.
-struct Watched<W>(Option<(i32, W)>);
+/// The watches of Chrome and its web apps' shims, kept across jobs: each pid and its watch.
+struct Watched<W>(Vec<(i32, W)>);
 
 impl<W> Default for Watched<W> {
     fn default() -> Self {
-        Watched(None)
+        Watched(Vec::new())
     }
 }
 
 impl<W> Watched<W> {
-    /// Keeps the watch of `chrome`, or drops it and makes one with `new`; a failed one is tried again next time. Without
-    /// the permission none is kept.
-    fn follow(&mut self, chrome: i32, trusted: bool, new: impl FnOnce(i32) -> Option<W>) {
-        if trusted && self.0.as_ref().is_some_and(|w| w.0 == chrome) {
+    /// Keeps the watches of `pids`, drops the others and makes the missing ones with `new`; a failed one is tried again
+    /// next time. Without the permission none is kept.
+    fn follow(&mut self, pids: &[i32], trusted: bool, mut new: impl FnMut(i32) -> Option<W>) {
+        self.0.retain(|w| trusted && pids.contains(&w.0));
+        if !trusted {
             return;
         }
-        self.0 = None;
-        if trusted {
-            self.0 = new(chrome).map(|watch| (chrome, watch));
+        for &pid in pids {
+            if !self.0.iter().any(|w| w.0 == pid)
+                && let Some(watch) = new(pid)
+            {
+                self.0.push((pid, watch));
+            }
         }
     }
+}
+
+/// The shims that count with these Chromes: all of them when one Chrome runs, else none, since which of several a shim
+/// belongs to is not known.
+fn usable_shims<'a>(chromes: &[i32], shims: &'a [i32]) -> &'a [i32] {
+    if chromes.len() == 1 { shims } else { &[] }
+}
+
+/// The processes that can show a Chrome dialog: the Chromes, then the usable shims of web apps.
+pub fn ui_pids(chromes: &[i32], shims: &[i32]) -> Vec<i32> {
+    [chromes, usable_shims(chromes, shims)].concat()
+}
+
+/// What one look searches for a dialog or the infobar: `chrome`, then `shims` only when `running`, asked now, is that
+/// Chrome alone. The job's list can be some ticks old, and a Chrome started since could own a shim, while only
+/// `chrome`'s connections are checked.
+fn look_pids(chrome: i32, shims: &[i32], running: impl FnOnce() -> Vec<i32>) -> Vec<i32> {
+    let shims = if !shims.is_empty() && running() == [chrome] {
+        shims
+    } else {
+        &[]
+    };
+    [&[chrome], shims].concat()
+}
+
+/// What `find` gives for the first of `pids` that has it.
+fn first_dialog<T>(pids: &[i32], find: impl FnMut(i32) -> Option<T>) -> Option<T> {
+    pids.iter().copied().find_map(find)
 }
 
 /// What one run works on, taken on the main thread.
@@ -109,6 +141,8 @@ pub struct Job {
     pub live: HashMap<String, i32>,
     /// The running Chromes.
     pub chromes: Vec<i32>,
+    /// The running shims of Chrome's web apps.
+    pub shims: Vec<i32>,
     /// The app to give the front back to, from [`Front::before`].
     pub front: Option<i32>,
     pub trigger: Trigger,
@@ -116,7 +150,8 @@ pub struct Job {
     pub since: SystemTime,
 }
 
-/// Which app was in front before a dialog pulled Chrome there, over ticks on which no job could be sent.
+/// Which app was in front before a dialog pulled Chrome (or a web app's shim) there, over ticks on which no job could be
+/// sent. A web app opened after the last process scan is still taken for another app.
 #[derive(Default)]
 pub struct Front {
     /// The last app in front that was not Chrome.
@@ -129,9 +164,9 @@ pub struct Front {
 
 impl Front {
     /// The app in front at this tick.
-    pub fn see(&mut self, front: Option<i32>, chromes: &[i32], now: Instant) {
+    pub fn see(&mut self, front: Option<i32>, ui: &[i32], now: Instant) {
         match front {
-            Some(pid) if chromes.contains(&pid) => {
+            Some(pid) if ui.contains(&pid) => {
                 self.chrome_since.get_or_insert(now);
             }
             _ => {
@@ -219,7 +254,7 @@ impl Drop for ChromeWorker {
 }
 
 impl ChromeWorker {
-    /// `on_sheet` runs on the main thread when the watched Chrome makes a sheet or a window.
+    /// `on_sheet` runs on the main thread when a watched Chrome or shim makes a sheet or a window.
     pub fn start(on_sheet: fn()) -> Option<ChromeWorker> {
         let (jobs, job_rx) = channel::<Job>();
         let (result_tx, results) = channel();
@@ -231,17 +266,17 @@ impl ChromeWorker {
             let mut state = State::default();
             let mut was_missing = false;
             let mut watched = Watched::default();
-            // The Chromes a failed watch was already logged for.
+            // The pids, of Chromes or shims, a failed watch was already logged for.
             let mut unwatchable = HashSet::new();
             for mut job in job_rx {
                 let mcps = std::mem::take(&mut job.mcps);
                 env.chrome = pick_chrome(&job.chromes, &mcps);
                 env.job = job;
                 let trusted = env.trusted();
-                watched.follow(env.chrome, trusted, |pid| {
+                watched.follow(&env.ui(), trusted, |pid| {
                     let watch = ax::SheetWatch::new(pid, on_sheet);
                     if watch.is_none() && unwatchable.insert(pid) {
-                        eprintln!("chrome-allow: cannot watch Chrome {pid}");
+                        eprintln!("chrome-allow: cannot watch pid {pid}");
                     }
                     watch
                 });
@@ -357,6 +392,7 @@ impl RealEnv {
                 mcps: Vec::new(),
                 live: HashMap::new(),
                 chromes: Vec::new(),
+                shims: Vec::new(),
                 front: None,
                 trigger: Trigger::Tick,
                 since: SystemTime::UNIX_EPOCH,
@@ -376,6 +412,18 @@ impl RealEnv {
 
     fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// The processes this run looks for windows in: its Chrome first, then the shims.
+    fn ui(&self) -> Vec<i32> {
+        let shims = usable_shims(&self.job.chromes, &self.job.shims);
+        [&[self.chrome], shims].concat()
+    }
+
+    /// The processes one look for a dialog or the infobar goes through: [`Self::ui`], with the shims checked afresh.
+    fn look_pids(&self) -> Vec<i32> {
+        let shims = usable_shims(&self.job.chromes, &self.job.shims);
+        look_pids(self.chrome, shims, workspace::chrome_pids)
     }
 }
 
@@ -439,7 +487,9 @@ impl Env for RealEnv {
             .iter()
             .filter_map(|&id| self.known_dialog(id))
             .collect();
-        let found = ax::find_allow_dialog(self.chrome, &skipped);
+        let found = first_dialog(&self.look_pids(), |pid| {
+            ax::find_allow_dialog(pid, &skipped)
+        });
         self.dialog = found.map(|dialog| {
             if let Some((id, _)) = self.dialogs.iter().find(|d| d.1 == dialog) {
                 return *id;
@@ -469,7 +519,7 @@ impl Env for RealEnv {
 
     fn infobar_open(&mut self) -> bool {
         self.infobar = (!self.cancelled())
-            .then(|| ax::find_automation_infobar(self.chrome))
+            .then(|| ax::find_automation_infobar(&self.look_pids()))
             .flatten();
         self.infobar.is_some()
     }
@@ -490,8 +540,8 @@ impl Env for RealEnv {
         std::thread::sleep(time);
     }
 
-    fn chrome_pid(&self) -> i32 {
-        self.chrome
+    fn is_chrome(&self, pid: i32) -> bool {
+        self.ui().contains(&pid)
     }
 
     fn front_before(&self) -> Option<i32> {
@@ -520,6 +570,7 @@ mod tests {
 
     const CHROME: i32 = 500;
     const EDITOR: i32 = 600;
+    const SHIM: i32 = 550;
 
     /// A store that lists session `a`.
     fn store() -> (tempfile::TempDir, Store) {
@@ -714,10 +765,10 @@ mod tests {
         assert_eq!(front.before(at(11)), None);
     }
 
-    /// The watch after following `chrome`, with the pids `new` was asked for.
-    fn follow(watched: &mut Watched<i32>, chrome: i32, made: Option<i32>) -> Vec<i32> {
+    /// The watch after following `pids`, with the pids `new` was asked for.
+    fn follow(watched: &mut Watched<i32>, pids: &[i32], made: Option<i32>) -> Vec<i32> {
         let mut asked = Vec::new();
-        watched.follow(chrome, true, |pid| {
+        watched.follow(pids, true, |pid| {
             asked.push(pid);
             made
         });
@@ -727,36 +778,116 @@ mod tests {
     #[test]
     fn the_same_pid_keeps_the_watch() {
         let mut watched = Watched::default();
-        assert_eq!(follow(&mut watched, CHROME, Some(1)), [CHROME]);
-        assert!(follow(&mut watched, CHROME, Some(2)).is_empty());
-        assert_eq!(watched.0, Some((CHROME, 1)));
+        assert_eq!(follow(&mut watched, &[CHROME], Some(1)), [CHROME]);
+        assert!(follow(&mut watched, &[CHROME], Some(2)).is_empty());
+        assert_eq!(watched.0, [(CHROME, 1)]);
     }
 
     #[test]
     fn a_new_chrome_pid_replaces_the_watch() {
         let mut watched = Watched::default();
-        follow(&mut watched, CHROME, Some(1));
-        assert_eq!(follow(&mut watched, 501, Some(2)), [501]);
-        assert_eq!(watched.0, Some((501, 2)));
+        follow(&mut watched, &[CHROME], Some(1));
+        assert_eq!(follow(&mut watched, &[501], Some(2)), [501]);
+        assert_eq!(watched.0, [(501, 2)]);
     }
 
     #[test]
     fn a_failed_watch_is_tried_again() {
         let mut watched = Watched::default();
-        follow(&mut watched, CHROME, None);
-        assert_eq!(watched.0, None);
-        assert_eq!(follow(&mut watched, CHROME, Some(1)), [CHROME]);
-        assert_eq!(watched.0, Some((CHROME, 1)));
+        follow(&mut watched, &[CHROME], None);
+        assert!(watched.0.is_empty());
+        assert_eq!(follow(&mut watched, &[CHROME], Some(1)), [CHROME]);
+        assert_eq!(watched.0, [(CHROME, 1)]);
     }
 
     #[test]
     fn no_permission_drops_the_watch() {
         let mut watched = Watched::default();
-        follow(&mut watched, CHROME, Some(1));
-        watched.follow(CHROME, false, |_| {
+        follow(&mut watched, &[CHROME, SHIM], Some(1));
+        watched.follow(&[CHROME, SHIM], false, |_| {
             panic!("registered without the permission")
         });
-        assert_eq!(watched.0, None);
+        assert!(watched.0.is_empty());
+    }
+
+    #[test]
+    fn a_shim_gets_its_own_watch() {
+        let mut watched = Watched::default();
+        follow(&mut watched, &[CHROME], Some(1));
+        assert_eq!(follow(&mut watched, &[CHROME, SHIM], Some(2)), [SHIM]);
+        assert_eq!(watched.0, [(CHROME, 1), (SHIM, 2)]);
+    }
+
+    #[test]
+    fn a_gone_shim_drops_its_watch() {
+        let mut watched = Watched::default();
+        follow(&mut watched, &[CHROME, SHIM], Some(1));
+        // One goes, one stays, a new one fails and is tried again.
+        follow(&mut watched, &[CHROME, SHIM, 551], Some(1));
+        assert_eq!(follow(&mut watched, &[CHROME, 551, 552], None), [552]);
+        assert_eq!(watched.0, [(CHROME, 1), (551, 1)]);
+        assert_eq!(follow(&mut watched, &[CHROME, 551, 552], Some(3)), [552]);
+        assert_eq!(watched.0, [(CHROME, 1), (551, 1), (552, 3)]);
+    }
+
+    #[test]
+    fn shims_are_left_out_with_two_chromes() {
+        assert_eq!(ui_pids(&[CHROME], &[SHIM]), [CHROME, SHIM]);
+        assert_eq!(ui_pids(&[CHROME], &[]), [CHROME]);
+        assert_eq!(ui_pids(&[CHROME, 501], &[SHIM]), [CHROME, 501]);
+        assert!(ui_pids(&[], &[SHIM]).is_empty());
+    }
+
+    #[test]
+    fn a_run_looks_at_its_chrome_and_then_the_shims() {
+        let mut env = RealEnv::new(Arc::default());
+        env.chrome = CHROME;
+        env.job.chromes = vec![CHROME];
+        env.job.shims = vec![SHIM];
+        assert_eq!(env.ui(), [CHROME, SHIM]);
+        assert!(env.is_chrome(SHIM) && env.is_chrome(CHROME));
+        assert!(!env.is_chrome(EDITOR));
+        // The other Chrome is never looked at, nor a shim whose Chrome is not known.
+        env.job.chromes = vec![501, CHROME];
+        assert_eq!(env.ui(), [CHROME]);
+        assert!(!env.is_chrome(SHIM) && !env.is_chrome(501));
+    }
+
+    #[test]
+    fn a_look_takes_the_shims_only_while_its_chrome_is_alone() {
+        let look = |running: &[i32]| look_pids(CHROME, &[SHIM], || running.to_vec());
+        assert_eq!(look(&[CHROME]), [CHROME, SHIM]);
+        // A second Chrome started after the job was made.
+        assert_eq!(look(&[CHROME, 501]), [CHROME]);
+        assert_eq!(look(&[501]), [CHROME]);
+        assert_eq!(look(&[]), [CHROME]);
+        // Without shims the list is not asked for.
+        let unasked = look_pids(CHROME, &[], || panic!("asked for the running Chromes"));
+        assert_eq!(unasked, [CHROME]);
+    }
+
+    #[test]
+    fn the_dialog_search_stops_at_the_first_process_with_one() {
+        let mut looked = Vec::new();
+        let found = first_dialog(&[CHROME, SHIM, 551], |pid| {
+            looked.push(pid);
+            (pid != CHROME).then_some(pid)
+        });
+        assert_eq!(found, Some(SHIM));
+        assert_eq!(looked, [CHROME, SHIM]);
+    }
+
+    #[test]
+    fn a_shim_in_front_counts_as_chrome() {
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let pids = ui_pids(&[CHROME], &[SHIM]);
+        let mut front = Front::default();
+        front.see(Some(EDITOR), &pids, at(0));
+        front.see(Some(SHIM), &pids, at(1));
+        assert_eq!(front.before(at(1)), Some(EDITOR));
+        // Long in the web app: the user went there, and it is never the app given back.
+        assert_eq!(front.before(at(9)), None);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::support::*;
 use claude_sessions_core::chrome_allow::{
-    Client, Env, LastKind, Look, Mcp, Outcome, Peer, State, claude_mcps, run_once,
+    Client, Env, LastKind, Look, Mcp, Outcome, Peer, State, claude_mcps, run_once, shim_candidates,
 };
 use claude_sessions_core::procs::{RawProc, Scan};
 use claude_sessions_core::store::Store;
@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const CHROME: i32 = 500;
+const SHIM: i32 = 550;
 const EDITOR: i32 = 600;
 /// The port Chrome listens on.
 const PORT: u16 = 9222;
@@ -257,8 +258,8 @@ impl Env for Fake {
             change(self);
         }
     }
-    fn chrome_pid(&self) -> i32 {
-        CHROME
+    fn is_chrome(&self, pid: i32) -> bool {
+        [CHROME, SHIM].contains(&pid)
     }
     fn front_before(&self) -> Option<i32> {
         self.front_before
@@ -628,6 +629,26 @@ fn focus_is_restored_only_from_chrome() {
     assert_eq!(restored(EDITOR, CHROME), [EDITOR]);
     assert!(restored(CHROME, CHROME).is_empty());
     assert!(restored(EDITOR, 700).is_empty());
+    // A web app's shim is Chrome too.
+    assert_eq!(restored(EDITOR, SHIM), [EDITOR]);
+    assert!(restored(SHIM, CHROME).is_empty());
+    assert!(restored(SHIM, SHIM).is_empty());
+}
+
+#[test]
+fn shim_candidates_are_the_app_mode_loaders() {
+    let named = |pid, comm: &str| {
+        let mut p = proc(pid, 1, 1, &[comm]);
+        p.comm = comm.into();
+        p
+    };
+    let found = shim_candidates(&scan(vec![
+        named(30, "app_mode_loader"),
+        named(31, "Google Chrome"),
+        named(32, "app_mode_loader2"),
+        named(33, "app_mode_loader"),
+    ]));
+    assert_eq!(found, [30, 33]);
 }
 
 #[test]
