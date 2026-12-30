@@ -16,6 +16,9 @@ export const CHOOSER = `!!document.querySelector('dialog[open]:not(:has(dl))')`;
 // One of the Góp ý / Sửa thành buttons (kind 'passage' | 'edit') while it is shown.
 export const ADDER = (kind) => `body > [data-adders]:not([hidden]) > [data-adder="${kind}"]:not([hidden])`;
 
+// Waits until the page has not scrolled for 300 ms, and returns scrollY.
+export const still = (b) => b.eval(`new Promise((r) => { let last = -1, n = 0; (function f() { n = scrollY === last ? n + 1 : 0; last = scrollY; n >= 6 ? r(scrollY) : setTimeout(f, 50); })(); })`);
+
 // A synthetic beforeunload: true when the page asks before leaving (only after a real input event, the guard waits for user activation).
 export const GUARDED = `(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; })()`;
 // A clipboard that always accepts, so a copy does not wait for the 2 s permission race; the last text is in window.__copied (null before).

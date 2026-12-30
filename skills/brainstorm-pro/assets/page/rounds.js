@@ -24,9 +24,9 @@ export const noteData = (n, general) => {
 export const previousRound = (ch) => {
   const notes = ch.notes || [];
   const shown = new Set();
-  const notesBox = (list) => el('div', { class: HL_BOX, 'data-prev': '' }, el('span', { class: 'text-[12px] font-semibold text-muted', text: t('prevNotes') }),
-    list.map((n) => el('p', { class: 'm-0 text-[13px] whitespace-pre-line wrap-anywhere', text: formatNote(n) })));
-  const diffBox = (parts) => el('div', { class: HL_BOX + ' font-mono text-[12.5px] leading-normal whitespace-pre-wrap wrap-anywhere', 'data-diff': '', hidden: true },
+  const notesBox = (list) => el('div', { class: HL_BOX, 'data-prev': '' }, el('span', { class: 'text-[13px] font-semibold text-muted', text: t('prevNotes') }),
+    list.map((n) => el('p', { class: 'm-0 text-[15px] whitespace-pre-line wrap-anywhere', text: formatNote(n) })));
+  const diffBox = (parts) => el('div', { class: HL_BOX + ' font-mono text-[13px] leading-[20px] whitespace-pre-wrap wrap-anywhere', 'data-diff': '', hidden: true },
     parts.map((p) => el('span', { class: DIFF_TINT[p.t], 'data-t': p.t, text: p.s })));
   return {
     // The toggle for the heading row and the boxes that follow its note box.

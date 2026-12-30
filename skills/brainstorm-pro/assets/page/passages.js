@@ -1,4 +1,4 @@
-import { btnCls, EDIT_TAG, el, HL_BOX, HL_QUOTE, HL_QUOTE_ROW, MARK, NOTE_BTN } from './dom.js';
+import { btnCls, EDIT_TAG, el, HL_BOX, HL_QUOTE, HL_QUOTE_ROW, MARK, NOTE_BTN, focusNote } from './dom.js';
 import { short } from './strings.js';
 import { fit, main, say } from './fab.js';
 import { t } from './i18n.js';
@@ -113,14 +113,25 @@ export const passages = ({ notes, noteBox, update }) => {
     return n;
   };
   // The `note` and `editTo` buttons by a selection, in one box that is placed; mousedown keeps the selection.
-  const adderBtn = (kind, label, primary) => el('button', { type: 'button', 'data-adder': kind, class: btnCls(primary, true) + ' shadow-lg', onmousedown: (e) => e.preventDefault(), onclick: () => {
+  const adderBtn = (kind, label, primary) => el('button', { type: 'button', 'data-adder': kind, class: btnCls(primary, true) + ' h-8 px-3 shadow-lg', onmousedown: (e) => e.preventDefault(), onclick: () => {
     const n = commentSelection(kind);
-    if (n) n.ta.focus();
+    if (n) focusNote(n.ta);
   } }, label);
   const editAdder = adderBtn('edit', t('editTo'), '');
   const adders = el('div', { class: 'absolute z-20 flex gap-1 whitespace-nowrap', 'data-adders': '', hidden: true }, adderBtn('passage', t('note'), 'primary'), editAdder);
   document.body.append(adders);
   let placing = 0;
+  // The part of the window, and of every block around `node` that scrolls (a capped code block), where it can be seen.
+  const seen = (node) => {
+    const v = { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: innerHeight };
+    for (let x = node.parentElement; x && x !== main; x = x.parentElement) {
+      const c = getComputedStyle(x);
+      const r = x.getBoundingClientRect();
+      if (x.scrollHeight > x.clientHeight && /auto|scroll/.test(c.overflowY)) { v.top = Math.max(v.top, r.top); v.bottom = Math.min(v.bottom, r.bottom); }
+      if (x.scrollWidth > x.clientWidth && /auto|scroll/.test(c.overflowX)) { v.left = Math.max(v.left, r.left); v.right = Math.min(v.right, r.right); }
+    }
+    return v;
+  };
   const place = () => {
     const sel = getSelection();
     const r = sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
@@ -130,8 +141,9 @@ export const passages = ({ notes, noteBox, update }) => {
     if (adders.hidden) return;
     const rects = r.getClientRects();
     const b = rects.length ? rects[rects.length - 1] : r.getBoundingClientRect();
-    adders.style.left = scrollX + Math.max(8, Math.min(b.right + 4, document.documentElement.clientWidth - adders.offsetWidth - 8)) + 'px';
-    adders.style.top = scrollY + b.bottom + 4 + 'px';
+    const v = seen(texts[texts.length - 1].t);
+    adders.style.left = scrollX + Math.max(8, Math.min(b.right + 4, v.right - adders.offsetWidth - 8)) + 'px';
+    adders.style.top = scrollY + Math.max(v.top, Math.min(b.bottom + 4, v.bottom - adders.offsetHeight - 4)) + 'px';
   };
   const later = (ms) => { clearTimeout(placing); placing = setTimeout(place, ms); };
   // Timing as in Hypothesis: nothing while the mouse is down, 10 ms after mouseup, 100 ms after other selection changes (a change right after mouseup keeps 10 ms).
@@ -152,7 +164,7 @@ export const passages = ({ notes, noteBox, update }) => {
     const m = e.target.closest('mark[data-c]');
     if (!m || String(getSelection()).trim()) return;
     const n = notes.find((x) => x.hl && x.hl.id === m.dataset.c);
-    if (n) n.ta.focus();
+    if (n) focusNote(n.ta);
   });
 
   return { addComment, allText, commentSelection, rangeAt };

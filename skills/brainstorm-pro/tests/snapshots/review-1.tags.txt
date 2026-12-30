@@ -1,9 +1,8 @@
 header
-main#main
+div
 script
 div
 dialog
 dialog
-aside
 div
 dialog

@@ -14,13 +14,18 @@ const copyButton = (text) => {
   return btn;
 };
 
+// Long code scrolls inside its block; the file viewer (viewer.js) shows a whole file without the cap.
+const CAPPED = 'max-h-[340px] overflow-auto';
+
 export const codeBlock = (b) => {
   const lang = b.lang || extLang(b.file);
   const btn = fileButton(b, lang);
   const lines = hlLines(b.text || '', lang);
-  return el('figure', { class: FIG + ' block bg-base-200' },
+  const view = linesView(lines, b.lines ? lines.map((_, i) => b.lines[0] + i) : null, null);
+  view.className += ' ' + CAPPED;
+  return el('figure', { class: FIG + ' block' },
     el('figcaption', { class: CAPTION }, el('span', { class: CAP_TEXT, text: b.label || '' }), el('span', { class: 'flex items-center gap-1' }, btn, copyButton(b.text || ''))),
-    linesView(lines, b.lines ? lines.map((_, i) => b.lines[0] + i) : null, null));
+    view);
 };
 
 export const diffBlock = (b) => {
@@ -32,13 +37,13 @@ export const diffBlock = (b) => {
     const hl = hlLines(texts[k], lang);
     const key = k ? 'b' : 'a';
     return el('div', { class: 'min-w-0' + (k ? ' border-l border-base-300 max-[720px]:border-l-0 max-[720px]:border-t' : '') },
-      el('div', { class: CAPTION }, el('span', { class: CAP_TEXT, text: t(k ? 'after' : 'before') + (s.label ? ' · ' + s.label : '') }), fileButton(s, lang)),
+      el('div', { class: CAPTION + ' sticky top-0 z-2 bg-code' }, el('span', { class: CAP_TEXT, text: t(k ? 'after' : 'before') + (s.label ? ' · ' + s.label : '') }), fileButton(s, lang)),
       linesView(rows.map((r) => (r[key] == null ? '' : hl[r[key]])),
         s.lines ? rows.map((r) => (r[key] == null ? null : s.lines[0] + r[key])) : null,
         rows.map((r) => (r[key] == null ? 'pad' : r.same ? null : k ? 'add' : 'del'))));
   });
-  return el('figure', { class: FIG + ' block bg-base-200' }, b.label ? el('figcaption', { class: CAPTION }, el('span', { class: CAP_TEXT, text: b.label })) : null,
-    el('div', { class: 'grid grid-cols-2 max-[720px]:grid-cols-1' }, cols));
+  return el('figure', { class: FIG + ' block' }, b.label ? el('figcaption', { class: CAPTION }, el('span', { class: CAP_TEXT, text: b.label })) : null,
+    el('div', { class: CAPPED }, el('div', { class: 'grid grid-cols-2 max-[720px]:grid-cols-1' }, cols)));
 };
 
 // Diagrams: Mermaid loads from the CDN only when the page has one; until it draws (or when it cannot) the source shows as text.
@@ -68,14 +73,14 @@ export const mermaidBlock = (b) => {
       if (left) left.remove();
       body.prepend(el('p', { class: CALLOUT + ' mb-2', text: t('diagramFailed') }));
     });
-  return el('figure', { class: FIG + ' block bg-base-100' }, b.label ? el('figcaption', { class: CAPTION }, el('span', { class: CAP_TEXT, text: b.label })) : null, body);
+  return el('figure', { class: FIG + ' block' }, b.label ? el('figcaption', { class: CAPTION }, el('span', { class: CAP_TEXT, text: b.label })) : null, body);
 };
 
 export const imgBlock = (b) => {
   const title = b.label || b.file || 'Ảnh';
   const alt = b.alt || b.label || '';
   const open = () => showInViewer(title, el('div', { class: 'overflow-auto min-h-0 p-4' }, el('img', { src: b.src, alt, class: 'max-w-none mx-auto' })));
-  return el('figure', { class: FIG + ' block bg-base-100' },
+  return el('figure', { class: FIG + ' block' },
     el('figcaption', { class: CAPTION }, el('span', { class: CAP_TEXT, text: title }), zoomButton(open)),
     el('div', { class: 'p-2.5' }, el('img', { src: b.src, alt, class: 'block mx-auto max-w-full max-h-[480px] w-auto h-auto object-contain cursor-zoom-in', onclick: open })));
 };
@@ -99,7 +104,7 @@ const mockFrame = (html) => {
 export const mockBlock = (html, label) => {
   const title = label || t('mockup');
   // White below the frame too, so a mockup in a taller option row reads as one box.
-  return el('figure', { class: FIG + ' bg-base-100 flex flex-col items-stretch justify-start' },
+  return el('figure', { class: FIG + ' flex flex-col items-stretch justify-start' },
     el('figcaption', { class: CAPTION }, el('span', { class: CAP_TEXT, text: title }),
       zoomButton(() => showInViewer(title, el('div', { class: 'overflow-auto min-h-0 p-4' }, mockFrame(html))))),
     el('div', { class: 'flex-1 bg-white' }, mockFrame(html)));

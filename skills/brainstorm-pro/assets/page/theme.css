@@ -1,24 +1,29 @@
-/* Layout: sticky bar with the topic and a jump link per question; settled decisions fold at the top; one card per question with everything to read first (why, context, options side by side, recommendation) and a compact answer strip last; a small floating bar picks the recommendations and sends or copies every answer at once.
-   Document mode (a Markdown file): the same bar with the section links, one card per ## section, a note per ## and ### heading and per selected passage in review mode, and a bar that approves or sends the notes.
-   Parts are daisyUI components (navbar, card, badge, alert, table, collapse, btn, textarea, modal, toast, kbd) placed with Tailwind utilities. The theme is the page's own colors, light and dark following the system; muted text, the page background, the chosen-option tint and the code line tints have no daisyUI name and are tokens of their own. */
+/* Layout: a sticky header with the topic; on the interview it also holds a jump link per question and the actions (use recommendations, copy, send). Settled decisions fold at the top. Each question is a flat section separated by a line: why, context, recommendation, the options side by side with their choice on them, then "Other", "Needs explanation" and the note.
+   Document mode (a Markdown file): contents on the left, one flat section per ## in the middle, a note per ## and ### heading and per selected passage in review mode, and a review panel on the right that approves or sends the notes (one column in a narrow window).
+   Parts are daisyUI components (navbar, badge, alert, table, collapse, btn, textarea, modal, kbd) placed with Tailwind utilities. The theme is the page's own colors, light and dark following the system; muted and heading text, the page, card and code surfaces, the chosen-option tint, the code colors and the code line tints have no daisyUI name and are tokens of their own. --head is the header's height (set by shortcuts.js); --page-w and --gutter are the page's widest width and side padding. */
 :root {
   --color-base-100: #ffffff;
-  --color-base-200: #edf0f5;
-  --color-base-300: #d8dee8;
-  --color-base-content: #172031;
-  --color-primary: #2b4fbf;
+  --color-base-200: #eceff3;
+  --color-base-300: #dde1e6;
+  --color-base-content: #2a2e35;
+  --color-primary: #1d5bcb;
   --color-primary-content: #ffffff;
-  --color-info: #2b4fbf;
+  --color-info: #1d5bcb;
   --color-info-content: #ffffff;
-  --color-success: #1d7348;
+  --color-success: #1a6e41;
   --color-success-content: #ffffff;
   --color-warning: #845400;
   --color-warning-content: #ffffff;
-  --color-error: #a93838;
+  --color-error: #a83232;
   --color-error-content: #ffffff;
-  --page: #f3f5f8;
-  --muted: #5b6678;
-  --tint: #e7ecfa;
+  --page: #ffffff;
+  --surf: #f7f8fa;
+  --code: #f7f8fa;
+  --strong: #0f1217;
+  --muted: #5b626d;
+  --tint: #e6effd;
+  --kw: #7437c4;
+  --str: #1a6e41;
   --mark: rgb(255 200 0 / .22);
   --add: rgb(26 127 55 / .14);
   --del: rgb(207 34 46 / .12);
@@ -26,16 +31,33 @@
   --hl-active: rgb(255 170 0 / .65);
   --font-body: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-field: .5rem;
+  --radius-box: .625rem;
+  --head: 56px;
+  --page-w: 1760px;
+  --gutter: 32px;
   color-scheme: light;
+}
+@media (width < 40rem) {
+  :root { --gutter: 16px; }
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-base-100: #151c27; --color-base-200: #1b2330; --color-base-300: #2a3445; --color-base-content: #e5eaf2;
-    --color-primary: #93aaff; --color-primary-content: #0e131b; --color-info: #93aaff; --color-info-content: #0e131b;
-    --color-success: #74d3a0; --color-success-content: #0e131b; --color-warning: #e8bb5f; --color-warning-content: #0e131b;
-    --color-error: #f08d8d; --color-error-content: #0e131b;
-    --page: #0e131b; --muted: #9ba7b9; --tint: #1c2747; --mark: rgb(255 200 0 / .14); --add: rgb(46 160 67 / .2); --del: rgb(248 81 73 / .18);
+    --color-base-100: #17181b; --color-base-200: #2a2d32; --color-base-300: #383c43; --color-base-content: #d9dce1;
+    --color-primary: #8ab4ff; --color-primary-content: #0e1726; --color-info: #8ab4ff; --color-info-content: #0e1726;
+    --color-success: #86d6a2; --color-success-content: #17181b; --color-warning: #e8bb5f; --color-warning-content: #17181b;
+    --color-error: #f2a09a; --color-error-content: #17181b;
+    --page: #17181b; --surf: #1f2125; --code: #1c1e22; --strong: #f2f4f7; --muted: #a4a9b3; --tint: #222e42; --kw: #c8adf7; --str: #a0d8a4;
+    --mark: rgb(255 200 0 / .14); --add: rgb(46 160 67 / .2); --del: rgb(248 81 73 / .18);
     --hl: rgb(255 200 0 / .22); --hl-active: rgb(255 190 0 / .45);
     color-scheme: dark;
   }
 }
+/* Code colors: highlight.js only marks the tokens up. */
+.hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-type { color: var(--kw); }
+.hljs-string, .hljs-regexp, .hljs-attr { color: var(--str); }
+.hljs-comment { color: var(--muted); font-style: italic; }
+.hljs-title, .hljs-name, .hljs-number, .hljs-property, .hljs-selector-tag, .hljs-selector-class, .hljs-selector-id, .hljs-section { color: var(--color-primary); }
+.hljs-variable, .hljs-symbol, .hljs-meta { color: var(--kw); }
+.hljs-addition { background: var(--add); }
+.hljs-deletion { background: var(--del); }

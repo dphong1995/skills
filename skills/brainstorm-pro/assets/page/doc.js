@@ -1,18 +1,19 @@
-import { $, after, btnCls, CALLOUT, el, KEY_HINT, KEY_HINT_SHIFT, kbd, NOTE_BTN, RING, TEXTAREA } from './dom.js';
+import { $, after, btnCls, CALLOUT, el, focusNote, KEY_HINT, KEY_HINT_SHIFT, kbd, NOTE_BTN, RING, TEXTAREA } from './dom.js';
 import { plain } from './strings.js';
 import { decorate, loadMarked, markedParser } from './markdown.js';
 import { codeBlock, mermaidBlock } from './blocks.js';
-import { CARD, copyText, fabMsg, fit, main, out, postText, say, sendMode, storage } from './fab.js';
+import { CARD, copyText, fit, main, notice, postText, say, sendMode, storage } from './fab.js';
 import { imageInput, images, imageStrip, imgLines } from './images.js';
 import { passages } from './passages.js';
 import { formatNote, noteData, previousRound } from './rounds.js';
 import { sendChooser } from './chooser.js';
 import { shortcuts } from './shortcuts.js';
+import { docLayout, labelRows, spyNav } from './doc-layout.js';
 import { docKeys } from './doc-keys.js';
 import { closeTab, guardLeave } from './leave.js';
 import { t } from './i18n.js';
 
-// Document mode: a Markdown file (spec, design, plan, report) drawn with marked, one card per ## section. In review mode every ## and ### heading and every selected passage takes a note, and the bar approves or sends the notes.
+// Document mode: a Markdown file (spec, design, plan, report) drawn with marked, one flat section per ##. In review mode every ## and ### heading and every selected passage takes a note, and the review panel approves or sends the notes.
 export const docPage = (doc) => {
   const review = !!doc.review;
   const ch = doc.changes || {};
@@ -28,20 +29,17 @@ export const docPage = (doc) => {
   let reviewKeys = null;
 
   document.title = (review ? t('reviewPrefix') : '') + doc.title;
-  document.documentElement.classList.replace('scroll-pt-14', 'scroll-pt-24');
   $('#topic').textContent = doc.title;
+  // The title takes the free width and wraps, so the badge and the shortcuts button stay on its row.
+  $('#topic').classList.add('flex-1');
   if (review) $('#topic').after(el('span', { class: 'badge badge-sm badge-warning badge-soft whitespace-nowrap', text: t('awaiting', ch.round || 1) }));
   nav.setAttribute('aria-label', t('sections'));
-  // The nav and the shortcuts button (added by shortcuts) share one row below the title and the badge, so the button never takes a row of its own.
-  nav.className = 'flex-1 min-w-0 flex gap-1 overflow-x-auto pb-0.5';
-  const navRow = el('div', { class: 'w-full flex items-center gap-1' });
-  nav.replaceWith(navRow);
-  navRow.append(nav);
 
   // Notes in document order, so comments on passages and section notes read top to bottom.
   const filled = () => notes.filter((n) => !n.empty())
     .sort((a, b) => (after(a.box, b.box) ? -1 : 1));
-  const count = el('span', { class: 'font-mono text-[12px] text-muted whitespace-nowrap' });
+  const count = el('span', { 'data-count': '', class: 'self-center max-[1180px]:me-auto text-[15px] text-muted whitespace-nowrap' });
+  let aside = null;
   const update = () => {
     const n = filled();
     const total = t('noteCount', n.length);
@@ -67,9 +65,9 @@ export const docPage = (doc) => {
     const n = noteBox(key, t('sectionPlaceholder'));
     n.box.hidden = true;
     n.btn = el('button', { type: 'button', class: NOTE_BTN, onclick: () => {
-      if (n.box.hidden) { n.box.hidden = false; n.ta.focus(); }
+      if (n.box.hidden) { n.box.hidden = false; focusNote(n.ta); }
       else if (!n.ta.value.trim()) n.box.hidden = true;
-      else n.ta.focus();
+      else focusNote(n.ta);
     } }, t('note'));
     return n;
   };
@@ -88,7 +86,7 @@ export const docPage = (doc) => {
     const id = 'sec-' + ++secs;
     ids.set(key, id);
     const h = el(t.depth === 2 ? 'h2' : t.depth === 3 ? 'h3' : 'h4', { id,
-      class: t.depth === 2 ? 'text-[18px] leading-[1.35] font-bold' : t.depth === 3 ? 'text-[15.5px] leading-[1.35] font-semibold' : 'text-[14px] font-semibold' });
+      class: t.depth === 2 ? 'text-[24px] leading-[1.3] font-bold' : t.depth === 3 ? 'text-[18px] leading-[1.35] font-semibold' : 'text-[16px] font-semibold' });
     h.innerHTML = md.parseInline(t.text);
     decorate(h);
     if (t.depth > 3) return [h];
@@ -123,7 +121,7 @@ export const docPage = (doc) => {
         if (t.type === 'heading' && t.depth === 2) {
           const [row, ...rest] = heading(t);
           card.append(tag(row, lines), ...rest);
-          nav.append(el('a', { href: '#' + ids.get(h2key), class: 'btn btn-xs btn-ghost font-normal whitespace-nowrap', text: h2key }));
+          nav.append(el('a', { href: '#' + ids.get(h2key), text: h2key }));
           continue;
         }
       }
@@ -140,6 +138,9 @@ export const docPage = (doc) => {
       else {
         const box = tag(el('div', { class: 'grid gap-1.5 min-w-0' }), lines);
         box.innerHTML = md.parser([t]);
+        decorate(box);
+        // Before the items are tagged: a label list keeps its ul > li.
+        for (const ul of box.querySelectorAll('ul')) labelRows(ul);
         if (t.type === 'list' && i >= 0) {
           const items = box.querySelectorAll(':scope > ul > li, :scope > ol > li');
           let p = i;
@@ -155,28 +156,29 @@ export const docPage = (doc) => {
           box.querySelectorAll('thead tr').forEach((r) => tag(r, a + '-' + a));
           box.querySelectorAll('tbody tr').forEach((r, k) => tag(r, (a + 2 + k) + '-' + (a + 2 + k)));
         }
-        decorate(box);
         card.append(box);
       }
     }
   };
 
   const finish = () => {
-    // Without sections the nav row is empty: the button joins the title row, so the header keeps one row.
-    if (!nav.children.length) { navRow.hidden = true; $('header .navbar').append(helpBtn); }
-    if (review) main.prepend(el('p', { class: 'text-[13px] text-muted', text: t('reviewHint', KEY_HINT) }));
+    if (review) main.prepend(el('p', { class: 'text-[15px] text-muted', text: t('reviewHint', KEY_HINT) }));
     if (ch.round > 1) {
       const link = (k) => (ids.has(k) ? el('a', { href: '#' + ids.get(k), class: 'link link-primary', text: k }) : el('span', { text: k }));
       const list = (label, keys) => (keys && keys.length ? el('p', {}, el('strong', { text: label + ' (' + keys.length + '): ' }), keys.flatMap((k, i) => [i ? ', ' : null, link(k)])) : null);
       const any = ['changed', 'added', 'removed'].some((k) => (ch[k] || []).length);
-      main.prepend(el('div', { class: 'alert alert-soft alert-info block text-base-content text-[14px] leading-normal px-3 py-1.5 [&_strong]:text-[var(--color-info)]' },
+      main.prepend(el('div', { class: 'alert alert-soft alert-info block text-base-content text-[15px] leading-normal px-3 py-2 [&_strong]:text-[var(--color-info)]' },
         el('p', {}, el('strong', { text: t('roundLead', ch.round) }), t(any ? 'roundChanged' : 'roundUnchanged')),
         list(t('edited'), ch.changed), list(t('added'), ch.added), list(t('removed'), ch.removed),
         review ? prev.orphans() : null));
     }
+    if (review) {
+      general = noteBox('Chung', t('generalPlaceholder'));
+      aside.insertBefore(el('div', { class: 'grid gap-2 min-w-0', 'data-note': '' }, el('h2', { class: 'text-[16px] leading-[1.35] font-semibold', text: t('generalHeading') }), general.box), notice);
+    }
+    docLayout({ nav, main, aside });
+    spyNav(nav, [...main.querySelectorAll('h2[id]')]);
     if (!review) return;
-    general = noteBox('Chung', t('generalPlaceholder'));
-    main.append(el('article', { class: CARD, 'data-note': '' }, el('h2', { class: 'text-[18px] leading-[1.35] font-bold', text: t('generalHeading') }), general.box));
     const draft = store.get();
     let lost = 0;
     if (draft && draft.n) {
@@ -200,8 +202,8 @@ export const docPage = (doc) => {
 
   if (review) {
     guardLeave();
-    const approveBtn = el('button', { type: 'button', class: btnCls() + ' btn-success', onclick: () => submit('Approve') }, t(sendMode ? 'approve' : 'copyApprove'), kbd(KEY_HINT_SHIFT, 'kbd-xs max-sm:hidden'));
-    const changeBtn = el('button', { type: 'button', class: btnCls('primary'), onclick: () => submit('Revise') }, t(sendMode ? 'sendNotes' : 'copyNotes'), kbd(KEY_HINT, 'kbd-xs max-sm:hidden'));
+    const approveBtn = el('button', { type: 'button', class: btnCls('primary'), onclick: () => submit('Approve') }, t(sendMode ? 'approve' : 'copyApprove'), kbd(KEY_HINT_SHIFT, 'kbd-xs max-sm:hidden'));
+    const changeBtn = el('button', { type: 'button', class: btnCls(), onclick: () => submit('Revise') }, t(sendMode ? 'sendNotes' : 'copyNotes'), kbd(KEY_HINT, 'kbd-xs max-sm:hidden'));
     const send = async (decision) => {
       if (approveBtn.disabled) return;
       const list = filled();
@@ -223,14 +225,24 @@ export const docPage = (doc) => {
         + t(copied ? 'copiedPaste' : 'copyFailed'));
     };
     const submit = sendChooser({ count: () => filled().length, send, busy: () => approveBtn.disabled });
-    document.body.append(el('aside', { class: 'toast toast-end z-10 items-end', 'aria-label': t('reviewAside') }, fabMsg, out,
-      el('div', { class: 'flex items-center gap-1.5 bg-base-100 border border-base-300 rounded-box py-1 pr-1 pl-3 shadow-lg' }, count, approveBtn, changeBtn)));
+    // Below 1180 px the count and the buttons are a bar fixed at the bottom of the window; the page's scroll padding keeps a focused note box above it.
+    const bar = el('div', { class: 'grid gap-2 max-[1180px]:fixed max-[1180px]:inset-x-0 max-[1180px]:bottom-0 max-[1180px]:z-10 max-[1180px]:flex max-[1180px]:justify-end max-[1180px]:px-8 max-sm:px-4 max-[1180px]:py-3 max-[1180px]:bg-[var(--color-base-100)] max-[1180px]:border-t max-[1180px]:border-[var(--color-base-300)]' }, count, changeBtn, approveBtn);
+    new ResizeObserver(() => {
+      document.documentElement.style.scrollPaddingBottom = getComputedStyle(bar).position === 'fixed' ? bar.offsetHeight + 12 + 'px' : '';
+    }).observe(bar);
+    // In the three-column layout the message and the copy box are part of the panel, so they cover nothing.
+    notice.classList.add('min-[1180px]:contents', 'min-[1180px]:[&>textarea]:w-full!');
+    // Placed after #main (docLayout), so the general note sorts after every other note.
+    aside = el('aside', { class: 'flex flex-col gap-3 min-w-0 bg-surf border border-base-300 rounded-[14px] p-[18px]', 'aria-label': t('reviewAside') }, notice, bar);
     ps = passages({ notes, noteBox, update });
     reviewKeys = { filled, rowNote, rowBefore, commentSelection: ps.commentSelection, general: () => general, submit };
   }
-  // A note box belongs to the heading row before it, except the general note, which is no heading's.
-  const { helpBtn } = shortcuts({ targets, level1: rows('h2[id]'), helpSlot: navRow, keys: (sc) => docKeys(sc, reviewKeys),
-    owner: (n) => { const box = n.closest('[data-note]'); return targets().find((t) => t.contains(n)) || (box && !box.closest('article[data-note]') ? rowBefore(box) : null); } });
+  // A note box belongs to the heading row before it, except the general note (outside #main), which is no heading's.
+  // The button sits in a slot of its own width on the title row, so the title wraps the same with or without it.
+  const helpSlot = el('div', { class: 'flex justify-end w-8 shrink-0' });
+  $('header .navbar').append(helpSlot);
+  shortcuts({ targets, level1: rows('h2[id]'), helpSlot, keys: (sc) => docKeys(sc, reviewKeys),
+    owner: (n) => { const box = n.closest('[data-note]'); return targets().find((t) => t.contains(n)) || (box && main.contains(box) ? rowBefore(box) : null); } });
 
   loadMarked().then(render).catch(() => {
     main.append(el('article', { class: CARD },

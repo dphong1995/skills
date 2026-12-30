@@ -2,7 +2,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, sleep } from '../harness/browser.mjs';
-import { CHOOSER, hint, PASSAGE_HELPERS, READY, STATUS } from '../harness/page-helpers.mjs';
+import { CHOOSER, hint, PASSAGE_HELPERS, READY, STATUS, still } from '../harness/page-helpers.mjs';
 import { FIXTURES, outDir, render, serve } from '../harness/serve.mjs';
 import { writeRound } from '../fixtures/round.mjs';
 
@@ -29,11 +29,9 @@ const helpRows = async () => (await b.eval(`(() => { const out = [];
     out.push([g.querySelector('h3').textContent, [...g.querySelectorAll('dl > dt')].map((x) => x.textContent + ' ' + x.nextElementSibling.textContent)]);
   }
   return out; })()`)).map(([g, rows]) => [g, rows.map(hint)]);
-// Waits until the page has not scrolled for 300 ms, and returns scrollY.
-const still = () => b.eval(`new Promise((r) => { let last = -1, n = 0; (function f() { n = scrollY === last ? n + 1 : 0; last = scrollY; n >= 6 ? r(scrollY) : setTimeout(f, 50); })(); })`);
 // A wheel turn is the user's own scroll: it ends the lock a shortcut's scroll holds (the page waits for 150 ms of quiet, or 1 s when nothing scrolls).
 const unlocked = async () => {
-  await still();
+  await still(b);
   const [x, y] = await b.eval(`[innerWidth / 2, innerHeight / 2]`);
   await b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 1 });
 };
@@ -172,7 +170,7 @@ describe('interview page keys', () => {
 
   it('A-D pick the option of the current card without scrolling; on a multi card they toggle; a missing option is ignored', async () => {
     await b.press('1');
-    const y = await still();
+    const y = await still(b);
     await b.handled('b');
     assert.deepEqual(await checked('q01'), ['b']);
     await b.press('a');
@@ -398,7 +396,7 @@ describe('read-only document keys', () => {
   });
 
   it('the review-only keys do nothing, and Esc clears the selection', async () => {
-    const y = await still();
+    const y = await still(b);
     for (const k of ['n', 'c', 'g', 'a', 'r', 'x', 'e']) await ignored(k);
     await ignored('Enter', { meta: true });
     await ignored('Enter', { meta: true, shift: true });
@@ -416,7 +414,7 @@ describe('read-only document keys', () => {
     assert.equal(await ring(), 'Goals');
     await unlocked();
     await b.eval(`scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })`);
-    await still();
+    await still(b);
     await b.eval(`scrollTo({ top: 0, behavior: 'instant' })`);
     await b.until(`${RING} === 'Overview'`, { what: 'ring follows the scroll to the top' });
   });
@@ -472,12 +470,12 @@ describe('review document keys', () => {
   });
 
   it('A, B, D, R, S and X do nothing on the review page', async () => {
-    const was = { ring: await ring(), y: await still(), count: await b.eval(`document.querySelector('aside span').textContent`) };
+    const was = { ring: await ring(), y: await still(b), count: await b.eval(`document.querySelector('[data-count]').textContent`) };
     await b.eval(`${STATUS} = ''`);
     for (const k of ['a', 'b', 'd', 'r', 's', 'x']) await ignored(k);
     assert.equal(await ring(), was.ring);
     assert.equal(await active(), 'BODY');
-    assert.equal(await b.eval(`document.querySelector('aside span').textContent`), was.count);
+    assert.equal(await b.eval(`document.querySelector('[data-count]').textContent`), was.count);
     assert.equal(await msg(), '');
     await sleep(200);
     assert.equal(await b.eval('scrollY'), was.y);
@@ -503,7 +501,7 @@ describe('review document keys', () => {
       assert.equal(await ring(), 'Overview');
       await b.handled('g');
       await b.until(boxVisible('Góp ý: Chung'), { what: 'the general note is on screen' });
-      await still();
+      await still(b);
       assert.equal(await ring(), 'Overview', 'the scroll caused by the focus is the page\'s own');
       await b.press('Escape');
     } finally { await view(1000); }
@@ -610,11 +608,11 @@ describe('review document keys', () => {
     try {
       for (let i = 0; i < 3; i++) {
         await b.eval(`scrollTo({ top: ${i === 1 ? 'document.documentElement.scrollHeight' : 0}, behavior: 'instant' })`);
-        await still();
+        await still(b);
         await b.press('n');
         const want = i === 1 ? intro : 'Góp ý: Design';
         await b.until(`${NEAR} === ${JSON.stringify(want)}`, { what: 'only the ' + want + ' box is on screen' });
-        await still();
+        await still(b);
         seen.push([await b.eval(NEAR), await ring()]);
       }
     } finally { await b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false }); }
@@ -622,7 +620,7 @@ describe('review document keys', () => {
     assert.deepEqual(seen, [['Góp ý: Design', 'Design'], [intro, null], ['Góp ý: Design', 'Design']]);
     assert.equal(await ring(), 'Design');
     await b.press('n');
-    await still();
+    await still(b);
     assert.equal(await ring(), null);
     await b.press('j');
     await b.until(`${RING} === 'Overview'`, { what: 'J after the intro note goes to the first heading' });

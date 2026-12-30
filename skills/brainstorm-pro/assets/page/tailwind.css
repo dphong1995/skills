@@ -1,6 +1,9 @@
 @theme inline {
   --color-page: var(--page);
   --color-muted: var(--muted);
+  --color-surf: var(--surf);
+  --color-code: var(--code);
+  --color-strong: var(--strong);
   --color-tint: var(--tint);
   --color-mark: var(--mark);
   --color-add: var(--add);
@@ -9,4 +12,8 @@
   --color-hl-active: var(--hl-active);
   --font-sans: var(--font-body);
   --font-mono: var(--font-code);
+}
+@layer base {
+  strong, h1, h2, h3, h4 { color: var(--strong); }
+  a strong { color: inherit; }
 }

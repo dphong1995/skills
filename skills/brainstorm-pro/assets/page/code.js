@@ -2,7 +2,7 @@ import { esc } from './strings.js';
 import { el } from './dom.js';
 
 // Code: highlight.js from the CDN (plain text when it did not load), one block per line so lines can be numbered and tinted.
-export const LH = 19, PAD = 8;
+export const LH = 20, PAD = 8;
 const AUTO = ['typescript', 'javascript', 'json', 'sql', 'bash', 'python', 'css', 'scss', 'xml', 'yaml'];
 const TINT = { mark: 'bg-mark', add: 'bg-add', del: 'bg-del', pad: 'bg-[repeating-linear-gradient(135deg,transparent_0_5px,var(--color-base-300)_5px_6px)]' };
 const highlight = (text, lang) => {
@@ -33,13 +33,13 @@ export const hlLines = (text, lang) => {
   return html == null ? text.split('\n').map(esc) : splitLines(html);
 };
 export const linesView = (lines, nums, cls) => {
-  const row = (html, i, px) => '<span class="block min-h-[19px] ' + px + (cls && cls[i] ? ' ' + TINT[cls[i]] : '') + '">' + html + '</span>';
-  const PRE = 'm-0 py-2 font-mono text-[12.5px] leading-[19px] [tab-size:2]';
+  const row = (html, i, px) => '<span class="block min-h-[20px] ' + px + (cls && cls[i] ? ' ' + TINT[cls[i]] : '') + '">' + html + '</span>';
+  const PRE = 'm-0 py-2 font-mono text-[13px] leading-[20px] [tab-size:2]';
   const src = el('pre', { class: PRE + ' flex-[1_0_auto]' });
   src.innerHTML = '<code class="block">' + lines.map((l, i) => row(l, i, 'px-2.5')).join('') + '</code>';
   let gutter = null;
   if (nums) {
-    gutter = el('pre', { class: PRE + ' flex-none sticky left-0 z-1 text-right text-muted bg-base-200 border-r border-base-300 select-none', 'aria-hidden': 'true' });
+    gutter = el('pre', { class: PRE + ' flex-none sticky left-0 z-1 text-right text-muted bg-code border-r border-base-300 select-none', 'aria-hidden': 'true' });
     gutter.innerHTML = nums.map((n, i) => row(n == null ? '' : String(n), i, 'px-2')).join('');
   }
   return el('div', { class: 'flex items-start overflow-x-auto' }, gutter, src);

@@ -1,4 +1,4 @@
-import { el, LIST } from './dom.js';
+import { el, LIST, QUOTE, TABLE, TABLE_WRAP } from './dom.js';
 import { fenceOpen, rawHtml } from './strings.js';
 import { extLang } from './code.js';
 import { openFile } from './viewer.js';
@@ -29,13 +29,11 @@ export const decorate = (root) => {
     l.className = LIST + (l.tagName === 'OL' ? ' list-decimal' : l.querySelector(':scope > li > input[type=checkbox]') ? ' list-none pl-0' : ' list-disc');
   }
   for (const i of root.querySelectorAll('li > input[type=checkbox]')) i.className = 'checkbox checkbox-xs align-[-2px] me-1.5 disabled:opacity-100 disabled:cursor-default';
-  for (const b of root.querySelectorAll('blockquote')) b.className = 'border-l-[3px] border-base-300 pl-3 text-muted';
+  for (const b of root.querySelectorAll('blockquote')) b.className = QUOTE;
   for (const h of root.querySelectorAll('hr')) h.className = 'border-base-300';
   for (const t of root.querySelectorAll('table')) {
-    t.className = 'table table-sm text-[13px] [&_thead]:whitespace-normal [&_th]:align-top [&_td]:align-top';
-    for (const r of t.querySelectorAll('thead tr')) r.className = 'bg-base-200';
-    for (const c of t.querySelectorAll('th')) c.classList.add('text-base-content');
-    const wrap = el('div', { class: 'overflow-x-auto border border-base-300 rounded-box' });
+    t.className = TABLE;
+    const wrap = el('div', { class: TABLE_WRAP });
     t.replaceWith(wrap);
     wrap.append(t);
   }

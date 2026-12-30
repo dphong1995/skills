@@ -18,11 +18,13 @@ export const shortcuts = ({ targets, level1 = targets, owner, keys, helpSlot }) 
     current = t;
     if (t) t.dataset.current = 'true';
   };
-  // The y just under the header, measured again only when the header or the page is resized. The same resize sets the scroll padding to the header's height plus a small gap, so a link, J or a digit never lands a heading under the header at any width (the static scroll-pt class is the first value).
+  // The y just under the header, measured again only when the header or the page is resized. The same resize puts the header's height in --head (theme.css) and sets the scroll padding to the header's height plus a small gap, so a link, J or a digit never lands a heading under the header at any width (the static scroll-pt class is the first value).
   let under = null;
   const measure = new ResizeObserver(() => {
     under = null;
-    document.documentElement.style.scrollPaddingTop = Math.ceil($('header').getBoundingClientRect().height) + 12 + 'px';
+    const head = Math.ceil($('header').getBoundingClientRect().height);
+    document.documentElement.style.setProperty('--head', head + 'px');
+    document.documentElement.style.scrollPaddingTop = head + 12 + 'px';
   });
   measure.observe($('header'));
   measure.observe(document.documentElement);
@@ -101,13 +103,13 @@ export const shortcuts = ({ targets, level1 = targets, owner, keys, helpSlot }) 
 
   // One outer grid, so the key column is as wide as the widest key in every group (each group's section and list are subgrids).
   const help = modal('max-w-xl grid gap-3',
-    el('h2', { class: 'text-[16px] font-semibold', text: t('shortcuts') }),
+    el('h2', { class: 'text-[18px] font-semibold', text: t('shortcuts') }),
     el('div', { class: 'grid grid-cols-[auto_1fr] gap-x-3' }, GROUPS.flatMap((g) => {
       const rows = list.filter((x) => x.group === g);
       return rows.length ? [el('section', { class: 'col-span-2 grid grid-cols-subgrid gap-y-1.5 [&:not(:first-child)]:mt-2' },
-        el('h3', { class: 'col-span-2 font-mono text-[11px] font-medium tracking-[.06em] uppercase text-muted', text: g }),
+        el('h3', { class: 'col-span-2 font-mono text-[13px] font-medium tracking-[.06em] uppercase text-muted', text: g }),
         el('dl', { class: 'm-0 col-span-2 grid grid-cols-subgrid items-center gap-y-1.5' },
-          ...rows.flatMap((x) => [el('dt', {}, kbd(x.show || [].concat(x.k)[0].toUpperCase())), el('dd', { class: 'm-0', text: x.label })])))] : [];
+          ...rows.flatMap((x) => [el('dt', {}, kbd(x.show || [].concat(x.k)[0].toUpperCase())), el('dd', { class: 'm-0 text-[15px]', text: x.label })])))] : [];
     })),
     closeForm('flex justify-end'));
   document.body.append(help);
@@ -127,5 +129,4 @@ export const shortcuts = ({ targets, level1 = targets, owner, keys, helpSlot }) 
     if (!started && !x.typing && k !== '?') { started = true; setCurrent(topTarget()); }
     x.run(k);
   });
-  return { helpBtn };
 };

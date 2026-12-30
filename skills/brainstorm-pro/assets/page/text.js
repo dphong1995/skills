@@ -11,7 +11,7 @@ export const codeSpan = (t) => {
   return abs
     ? el('a', { href: '#', class: CODE + ' link link-primary decoration-dotted underline-offset-2 hover:decoration-solid', title: 'Xem file',
       onclick: (e) => { e.preventDefault(); openFile(abs, extLang(abs), m[2] ? [+m[2], +(m[3] || m[2])] : null); } }, t)
-    : el('code', { class: CODE, text: t });
+    : el('code', { class: CODE + ' text-strong', text: t });
 };
 export const inline = (text) => {
   const frag = document.createDocumentFragment();

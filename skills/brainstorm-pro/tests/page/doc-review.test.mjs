@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { launch, sleep } from '../harness/browser.mjs';
 import { ADDER, CHOOSER, COPY_OK, GUARDED, hint, PASSAGE_HELPERS, READY, STATUS } from '../harness/page-helpers.mjs';
 import { FIXTURES, outDir, serveRound2, serve } from '../harness/serve.mjs';
@@ -33,8 +33,8 @@ describe('document review page', () => {
       title: document.title, badge: document.querySelector('header .badge').textContent,
       buttons: [...document.querySelectorAll('main button')].filter((x) => x.textContent === 'Góp ý').length,
       hidden: [...document.querySelectorAll('main [data-note]')].filter((x) => x.hidden).length,
-      general: [...document.querySelectorAll('main > article h2')].map((h) => h.textContent).pop(), hint: document.querySelector('main > p').textContent,
-      bar: [...document.querySelectorAll('aside button')].map((x) => x.textContent), count: document.querySelector('aside span').textContent,
+      general: document.querySelector('aside h2').textContent, hint: document.querySelector('main > p').textContent,
+      bar: [...document.querySelectorAll('aside button')].map((x) => x.textContent), count: document.querySelector('[data-count]').textContent,
       banner: !!document.querySelector('main > .alert'), nav: document.querySelectorAll('#qnav a').length,
     })`);
     assert.equal(r.title, 'Duyệt · Sample Spec');
@@ -43,7 +43,7 @@ describe('document review page', () => {
     assert.equal(r.hidden, 7);
     assert.equal(r.general, 'Góp ý chung');
     assert.match(r.hint, /^Tô đen một đoạn rồi bấm Góp ý để góp ý ngay chỗ đó; (⌘ Enter|Ctrl Enter) gửi tất cả · \? phím tắt\.$/);
-    assert.deepEqual(r.bar.map(hint), ['DuyệtCHORD', 'Gửi góp ýMOD']);
+    assert.deepEqual(r.bar.map(hint), ['Gửi góp ýMOD', 'DuyệtCHORD']);
     assert.equal(r.count, '0 góp ý');
     assert.equal(r.banner, false);
     assert.equal(r.nav, 4);
@@ -56,11 +56,11 @@ describe('document review page', () => {
     await b.until(`document.activeElement.getAttribute('aria-label') === 'Góp ý: Design'`);
     await b.type('add a diagram');
     assert.equal(await b.eval(`${heading('Design')}.parentElement.querySelector('button').textContent`), 'Góp ý ✓');
-    assert.equal(await b.eval(`document.querySelector('aside span').textContent`), '1 góp ý');
+    assert.equal(await b.eval(`document.querySelector('[data-count]').textContent`), '1 góp ý');
     await b.eval(`document.activeElement.blur(); ${heading('Design')}.parentElement.querySelector('button').click()`);
     assert.equal(await b.eval(`document.activeElement.getAttribute('aria-label')`), 'Góp ý: Design', 'a filled box takes focus');
     await b.eval(`(() => { const t = document.activeElement; t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); t.blur(); })()`);
-    assert.equal(await b.eval(`document.querySelector('aside span').textContent`), '0 góp ý');
+    assert.equal(await b.eval(`document.querySelector('[data-count]').textContent`), '0 góp ý');
     await b.eval(`${heading('Design')}.parentElement.querySelector('button').click()`);
     assert.equal(await b.eval(`${heading('Design')}.parentElement.nextElementSibling.hidden`), true, 'an empty box closes on a second click');
     s.kill();
@@ -108,7 +108,7 @@ describe('document review page', () => {
     assert.equal(await b.eval(`document.querySelector('[aria-label="Góp ý: Risks"]').closest('[data-note]').hidden`), false);
     assert.equal(b.leaveDialogs(), dialogs + 1, 'the browser asked before the reload');
     assert.equal(await b.status(), 'Đã khôi phục góp ý đã lưu.');
-    assert.equal(await b.eval(`document.querySelector('aside span').textContent`), '1 góp ý');
+    assert.equal(await b.eval(`document.querySelector('[data-count]').textContent`), '1 góp ý');
     await b.press('Enter', { meta: true });
     await b.choose('s');
     const r = await s.answers();
@@ -155,6 +155,14 @@ describe('document review page', () => {
   it('with a note, both bar buttons open the chooser', async () => {
     await open('choose-bar');
     await note('Design', 'add a diagram');
+    const primary = (x) => b.eval(`${x}.classList.contains('btn-primary')`);
+    const chooser = (label) => `[...document.querySelectorAll('dialog[open] button')].find((x) => x.textContent.startsWith(${JSON.stringify(label)}))`;
+    assert.deepEqual([await primary(bar('Duyệt')), await primary(bar('Gửi góp ý'))], [true, false]);
+    await b.eval(`${bar('Duyệt')}.click()`);
+    await b.until(CHOOSER);
+    assert.deepEqual([await primary(chooser('Duyệt')), await primary(chooser('Cần sửa'))], [true, false], 'the same action is blue in both places');
+    await b.press('Escape');
+    await b.until(`!(${CHOOSER})`);
     for (const label of ['Duyệt', 'Gửi góp ý']) {
       await b.eval(`${bar(label)}.click()`);
       await b.until(CHOOSER);
@@ -203,8 +211,7 @@ describe('document review page', () => {
     assert.deepEqual(r.marks, ['Added:Mới', 'Open:Đã sửa']);
     assert.deepEqual(r.links, ['Open>true', 'Added>true']);
     const len = await b.eval('history.length');
-    const view = (height) => b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height, deviceScaleFactor: 1, mobile: false });
-    await view(400);
+    await b.resize(1400, 400);
     let href;
     try {
       await b.click('#qnav a:nth-of-type(2)');
@@ -213,7 +220,7 @@ describe('document review page', () => {
       assert.equal(await b.eval('history.length'), len, 'a chip jumps without a new history entry');
       const r = await b.eval(`({ top: document.querySelector(location.hash).getBoundingClientRect().top, header: document.querySelector('header').getBoundingClientRect().bottom })`);
       assert.ok(r.top >= r.header - 2 && r.top < r.header + 40, 'the heading sits just below the header: ' + JSON.stringify(r));
-    } finally { await view(1000); }
+    } finally { await b.resize(1400, 1000); }
     await b.click('main > .alert a');
     await b.until(`location.hash.startsWith('#sec-') && location.hash !== ${JSON.stringify(href)}`);
     assert.equal(await b.eval('history.length'), len, 'the Đã sửa link jumps without a new history entry');
@@ -306,12 +313,140 @@ describe('document review page', () => {
     assert.equal(await b.eval('window.__closed'), 0);
   });
 
+  const sections = (name, n) => {
+    const f = `${dir}/${name}.md`;
+    writeFileSync(f, '# Long\n\n' + Array.from({ length: n }, (_, i) => `## Section number ${i + 1}\n\n` + 'Some words of a paragraph. '.repeat(30)).join('\n\n') + '\n');
+    return f;
+  };
+  const boxes = () => b.eval(`(() => { const r = (s) => { const x = document.querySelector(s).getBoundingClientRect(); return { left: x.left, right: x.right, top: x.top, bottom: x.bottom, width: x.width }; };
+    return { nav: r('#qnav'), main: r('#main'), aside: r('aside'), header: r('header'), vw: innerWidth, vh: innerHeight, sw: document.documentElement.scrollWidth, y: scrollY }; })()`);
+
+  it('contents left, document middle, review right', async () => {
+    await b.resize(1512, 1000);
+    try {
+      await open('columns', sections('columns', 12));
+      let r = await boxes();
+      assert.equal(r.nav.width, 210);
+      assert.equal(r.aside.width, 300);
+      assert.ok(r.nav.right < r.main.left && r.main.right < r.aside.left, JSON.stringify(r));
+      assert.equal(r.aside.right - r.nav.left, 1448);
+      await b.eval(`scrollTo({ top: 1500, behavior: 'instant' })`);
+      r = await boxes();
+      assert.equal(r.y, 1500);
+      assert.ok(r.nav.top >= r.header.bottom && r.aside.top >= r.header.bottom, JSON.stringify(r));
+      assert.equal(r.sw, 1512);
+    } finally { s.kill(); await b.resize(1400, 1000); }
+  });
+
+  it('one column below 1180 px', async () => {
+    try {
+      for (const width of [1179, 390]) {
+        await b.resize(width, 1000);
+        await open('narrow-' + width, sections('narrow', 12));
+        const r = await boxes();
+        assert.ok(r.nav.bottom <= r.main.top, `${width}: the contents sit above the document`);
+        assert.ok(r.aside.top >= r.main.bottom, `${width}: the general note follows the last section`);
+        assert.equal(await b.eval(`(() => { const n = document.querySelector('#qnav'); return n.scrollWidth > n.clientWidth && getComputedStyle(n).overflowX === 'auto' && new Set([...n.children].map((a) => Math.round(a.getBoundingClientRect().top))).size === 1; })()`), true, `${width}: the contents scroll sideways`);
+        for (const top of [0, 1e7]) {
+          await b.eval(`scrollTo({ top: ${top}, behavior: 'instant' })`);
+          const btns = await b.eval(`[...document.querySelectorAll('aside button')].map((x) => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })`);
+          assert.deepEqual(btns, [true, true], `${width} at ${top}`);
+        }
+        assert.equal((await boxes()).sw, width);
+        // At the end of the page the fixed bar covers no part of the general note.
+        assert.equal(await b.eval(`document.querySelector('aside textarea[aria-label="Góp ý: Chung"]').getBoundingClientRect().bottom <= document.querySelector('aside button').getBoundingClientRect().top`), true);
+        assert.notEqual(await b.eval(`getComputedStyle(document.querySelector('aside button').parentElement).backgroundColor`), 'rgba(0, 0, 0, 0)', `${width}: the fixed bar is opaque`);
+        s.kill();
+      }
+    } finally { await b.resize(1400, 1000); }
+  });
+
+  it('a long contents list scrolls inside its column', async () => {
+    await b.resize(1400, 500);
+    try {
+      await open('contents', sections('contents', 60));
+      const r = await b.eval(`(() => { const n = document.querySelector('#qnav'); const over = n.scrollHeight > n.clientHeight; n.scrollTop = n.scrollHeight;
+        const a = n.lastElementChild.getBoundingClientRect(); return { over, seen: a.top >= 0 && a.bottom <= innerHeight, y: scrollY }; })()`);
+      assert.deepEqual(r, { over: true, seen: true, y: 0 });
+    } finally { s.kill(); await b.resize(1400, 1000); }
+  });
+
+  const overlaps = (x, y) => b.eval(`(() => { const a = ${x}.getBoundingClientRect(), c = ${y}.getBoundingClientRect();
+    return a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom; })()`);
+  const GENERAL = `document.querySelector('aside textarea[aria-label="Góp ý: Chung"]')`;
+  const MSG = `document.querySelector('aside p[role=status]')`;
+
+  it('the wheel over the contents and the review panel scrolls the page', async () => {
+    await b.resize(1512, 860);
+    try {
+      await open('wheel', sections('wheel', 12));
+      for (const sel of ['#qnav', 'aside']) {
+        await b.eval(`scrollTo({ top: 0, behavior: 'instant' })`);
+        const p = await b.eval(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + Math.min(r.height / 2, 40) }; })()`);
+        await b.mouse('mouseWheel', p.x, p.y, { deltaX: 0, deltaY: 300 });
+        await b.until('scrollY > 0', { timeout: 3000, what: 'the page scrolls under the wheel over ' + sel });
+      }
+    } finally { s.kill(); await b.resize(1400, 1000); }
+  });
+
+  it('a note box that opens at the bottom bar is scrolled above it', async () => {
+    await b.resize(1000, 800);
+    try {
+      await open('bar', sections('bar', 12));
+      const BAR = `document.querySelector('aside button').parentElement`;
+      await b.eval(`(() => { const btn = ${heading('Section number 6')}.parentElement.querySelector('button');
+        scrollBy({ top: btn.getBoundingClientRect().bottom - (${BAR}.getBoundingClientRect().top - 4), behavior: 'instant' }); btn.click(); })()`);
+      await b.until(`document.activeElement.tagName === 'TEXTAREA'`);
+      const r = await b.eval(`({ box: document.activeElement.getBoundingClientRect().bottom, bar: ${BAR}.getBoundingClientRect().top })`);
+      assert.ok(r.box <= r.bar, JSON.stringify(r));
+    } finally { s.kill(); await b.resize(1400, 1000); }
+  });
+
+  it('the current contents link stays in view in a long document', async () => {
+    try {
+      for (const [width, height] of [[1512, 600], [1000, 800]]) {
+        await b.resize(width, height);
+        await open('spy-' + width, sections('spy', 40));
+        await b.eval(`scrollTo({ top: (document.documentElement.scrollHeight - innerHeight) * .8, behavior: 'instant' })`);
+        await b.until(`document.querySelector('#qnav a[aria-current]')?.textContent !== 'Section number 1'`);
+        const r = await b.eval(`(() => { const n = document.querySelector('#qnav').getBoundingClientRect(), a = document.querySelector('#qnav a[aria-current]').getBoundingClientRect();
+          return { n: [n.left, n.top, n.right, n.bottom], a: [a.left, a.top, a.right, a.bottom], y: scrollY }; })()`);
+        assert.ok(r.a[0] >= r.n[0] - 1 && r.a[1] >= r.n[1] - 1 && r.a[2] <= r.n[2] + 1 && r.a[3] <= r.n[3] + 1, width + ': ' + JSON.stringify(r));
+        s.kill();
+      }
+    } finally { await b.resize(1400, 1000); }
+  });
+
+  it('the message and the copy box cover nothing in the review panel, and a copy by hand hides the box', async () => {
+    await b.resize(1512, 860);
+    try {
+      await open('notice');
+      await general('kept');
+      await b.click('#topic');
+      await b.goto(await s.url, { ready, doc: true });
+      await b.until(`${STATUS}.startsWith('Đã khôi phục')`);
+      for (const x of [`document.querySelector('aside h2')`, GENERAL]) assert.equal(await overlaps(MSG, x), false, 'the message covers ' + x);
+      s.kill();
+      await s.done;
+      const n = b.errors.length;
+      await b.eval(`navigator.clipboard.writeText = async () => { throw new Error('no'); }; document.execCommand = () => false; ${bar('Duyệt')}.click()`);
+      await b.choose('d');
+      const OUT = `document.querySelector('#out')`;
+      await b.until(`!${OUT}.hidden && ${STATUS}.includes('Không gửi được')`);
+      for (const x of [`document.querySelector('aside h2')`, GENERAL, MSG]) assert.equal(await overlaps(OUT, x), false, 'the copy box covers ' + x);
+      assert.equal(await b.eval(`${OUT}.getBoundingClientRect().right <= document.querySelector('aside').getBoundingClientRect().right`), true);
+      await b.eval(`${OUT}.dispatchEvent(new ClipboardEvent('copy', { bubbles: true }))`);
+      await b.until(`${OUT}.hidden`, { timeout: 2000 });
+      assert.deepEqual(b.errors.splice(n).filter((e) => !/ERR_CONNECTION_REFUSED|Failed to load resource/.test(e)), []);
+    } finally { await b.resize(1400, 1000); }
+  });
+
   it('a file page copies, and a copy ends the leave guard', async () => {
     const out = `${dir}/file/review-01.html`;
     s = serve(DOC, out);
     await s.url;
     await b.goto('file://' + out, { ready, doc: true });
-    assert.deepEqual(await b.eval(`[...document.querySelectorAll('aside button')].map((x) => x.textContent)`).then((l) => l.map(hint)), ['Copy: DuyệtCHORD', 'Copy góp ýMOD']);
+    assert.deepEqual(await b.eval(`[...document.querySelectorAll('aside button')].map((x) => x.textContent)`).then((l) => l.map(hint)), ['Copy góp ýMOD', 'Copy: DuyệtCHORD']);
     await b.click('#topic');
     assert.equal(await b.eval(GUARDED), true);
     await b.eval(COPY_OK);

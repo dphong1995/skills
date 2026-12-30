@@ -71,7 +71,7 @@ included, to a new `round-NN.html`; never reuse a path for different questions.
 | `stage` | Short tag for the kind of gap, in the user's language: Goal / Scope / Constraints / Done criteria / Approach / Pushback / Playback (Vietnamese: Mục tiêu / Phạm vi / Ràng buộc / Tiêu chí xong / Cách làm / Phản biện / Phát lại). |
 | `title` | The decision in one plain sentence. No jargon the user would have to look up. |
 | `why` | What changes depending on the answer: what gets built differently, what it rules in or out. 1-2 sentences is the norm. `why`, `reversibleWhy` and `recommendation.why` render as Markdown (GFM; a single newline breaks the line; put a draft to approve in a `>` quote). |
-| `reversible`, `reversibleWhy` | `true` when a wrong pick is cheap to change later (a message, a label, a config value, a test), `false` when it is costly (data shape or migration, public API, contract with BE, anything users start depending on). `reversibleWhy`: one short line saying what changing it later would take. Shown as a "Easy to change later / Hard to change later" badge (Dễ đổi / Khó đổi về sau) so the user spends their time on the costly ones. |
+| `reversible`, `reversibleWhy` | `true` when a wrong pick is cheap to change later (a message, a label, a config value, a test), `false` when it is costly (data shape or migration, public API, contract with BE, anything users start depending on). `reversibleWhy`: one short line saying what changing it later would take. Shown as an "Easy to change later / Hard to change later" line (Dễ đổi / Khó đổi về sau) under `why`, followed by `reversibleWhy`, with the "Hard" label in bold warning color, so the user spends their time on the costly ones. |
 | `context` | Blocks (see below): how it works today, with scout evidence (`file:line`, existing component or table names); a concrete scenario of the situation the decision is about; every term the options use, explained in plain words. A `table` when options differ along the same axes. |
 | `options` | 2-4 entries. Each: `id`, `label` (2-6 words), `means` (what concretely happens / what the user would see), `example` (one concrete case played through this option), `pros`, `cons` (short lists), `effort` (e.g. `low`, `1 file FE`). Optional `code`: a code block (same fields as below, without `t`) showing this option's shape, when options differ in code. Optional `mockup`: HTML for a wireframe of this option's screen (below), when the question is about a screen. Give every option the same optional parts so they line up. |
 | `prototype` | Absolute or `~/` path to an `.html` prototype built per `~/.claude/skills/brainstorm-pro/references/prototype.md` for a UI question that meets its § When to use. Checked before the page is built: `.html`, at most 512 KB, has `class="proto-picker"` and `id="stage"`, exactly one `class="proto-picker-item"` per option, and one `variants` entry per picker item (a mismatch is one stderr line, exit 1). The card shows an "Open prototype ↗" (Mở prototype ↗) button that opens it in a new tab. |
@@ -84,16 +84,19 @@ opens the whole file in the page's viewer with those lines marked, when it names
 `root` (or starts with `~/` or `/`) of at most 512 KB. Cite evidence that way; a bare file name
 stays plain text.
 
-The page shows the options side by side, lined up part by part (`means`, `mockup`, `code`, `example`,
-`pros`/`cons`), so give every option the same fields and keep them short and parallel. The
-recommendation sits under the options, above the answer strip; a click on an option's card picks
-it like its button in the strip. Nothing is preselected, but a
-"Use recommendations" (Theo đề xuất) button on the floating bar picks the `recommendation.option` on every unanswered
-question, and the top bar links to each question with its answered state.
+Each question is one column, in this order: the title, `why`, the easy or hard to change line, the
+`context` blocks in the order given, the recommendation, the options, then the rest of the answer. The
+options sit side by side (stacked in a narrow window), lined up part by part (`means`, `mockup` and
+`code`, `pros`, `cons`, `example` and `effort`), so give every option the same fields and keep them
+short and parallel. Every pro and con is visible without a click. Each option card carries its own
+radio button (a checkbox on a `multi` question), and a click anywhere on the card picks it. Nothing is
+preselected, but a "Use recommendations" (Theo đề xuất) button in the top bar picks the
+`recommendation.option` on every unanswered question. The top bar also links to each question with its
+answered state and holds the answered count and the Copy and "Send answers" buttons.
 
-The answer strip adds two choices after yours on every question: "Other (type your own)" (Khác (tự nhập)) with its own text
-box, and "Needs more explanation" (Cần giải thích thêm). Never add either to `options`. The copy button refuses until every
-question on the page has a choice.
+Under the options the page adds two choices on every question: "Other (type your own)" (Khác (tự nhập))
+with its own text box, and "Needs more explanation" (Cần giải thích thêm), beside the note box. Never
+add either to `options`. Sending and copying refuse until every question on the page has a choice.
 
 Context blocks (`t` is the type):
 `{t:"p", text}` · `{t:"list", items:[…], ordered?}` · `{t:"code", …}`, `{t:"diff", …}`,

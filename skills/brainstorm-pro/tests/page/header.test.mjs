@@ -1,10 +1,10 @@
-// The `?` button adds no header height: the header is as tall with it as without it. The floating bar fits a phone.
+// The `?` button adds no header height: the header is as tall with it as without it. The action bar fits a phone.
 // The scroll padding follows the header, so a heading never lands under it.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { launch, sleep } from '../harness/browser.mjs';
-import { READY } from '../harness/page-helpers.mjs';
+import { READY, still } from '../harness/page-helpers.mjs';
 import { outDir, render, serve } from '../harness/serve.mjs';
 
 const dir = outDir('header');
@@ -49,17 +49,16 @@ const frame = () => b.eval('new Promise((r) => requestAnimationFrame(() => reque
 const headerHeight = async () => (await b.eval(rect('header'))).height;
 const stopServers = () => { while (servers.length) servers.pop().kill(); };
 // Waits until the page has not scrolled for 300 ms.
-const still = () => b.eval(`new Promise((r) => { let last = -1, n = 0; (function f() { n = scrollY === last ? n + 1 : 0; last = scrollY; n >= 6 ? r(scrollY) : setTimeout(f, 50); })(); })`);
 
-// The contract: the header is as tall with the button as without it, and the button sits on the title row (no sections) or beside the last nav item.
+// The contract: the header is as tall with the button as without it, and the button sits on the title row (a document) or beside the last nav item (the interview).
 const sameHeight = async (name) => {
   await open(name);
   const withBtn = await headerHeight();
   const m = await b.eval(`(() => { const r = (e) => e.getBoundingClientRect(); const btn = r(document.querySelector('${BTN}'));
     const last = document.querySelector('#qnav a:last-of-type'); const h1 = r(document.querySelector('#topic'));
     return { btn: { top: btn.top, bottom: btn.bottom }, last: last && { top: r(last).top, bottom: r(last).bottom }, h1: { top: h1.top, bottom: h1.bottom } }; })()`);
-  if (m.last) assert.ok(m.btn.top < m.last.bottom && m.last.top < m.btn.bottom, `${name}: the ? button shares its row with the last nav item`);
-  else assert.ok(m.btn.top < m.h1.bottom && m.h1.top < m.btn.bottom, `${name}: with no nav the ? button sits on the title row`);
+  if (m.last && !sources[name].doc) assert.ok(m.btn.top < m.last.bottom && m.last.top < m.btn.bottom, `${name}: the ? button shares its row with the last nav item`);
+  else assert.ok(m.btn.top < m.h1.bottom && m.h1.top < m.btn.bottom, `${name}: the ? button sits on the title row`);
   await b.eval(`document.querySelector('${BTN}').remove()`);
   await frame();
   assert.equal(await headerHeight(), withBtn, `${name}: the header is ${withBtn} px with the ? button and ${await headerHeight()} without it`);
@@ -73,8 +72,8 @@ for (const [width, names] of [[390, ['long-doc', 'review-doc', 'no-sections', 'n
   });
 }
 
-// The floating bar: every button inside the viewport at a phone width, with the Mac and the other key hint.
-describe('floating bar at 390 px', () => {
+// The action bar: every button inside the viewport at a phone width, with the Mac and the other key hint.
+describe('action bar at 390 px', () => {
   before(async () => { b = await launch({ width: 390 }); });
   after(async () => { stopServers(); await b.close(); });
   for (const platform of ['MacIntel', 'Win32']) {
@@ -97,7 +96,7 @@ describe('scroll padding follows the header', () => {
   before(async () => { b = await launch({ width: 390 }); });
   after(async () => { stopServers(); await b.close(); });
   const landsBelow = async (what) => {
-    await still();
+    await still(b);
     const t = await b.eval(`(() => { const h = document.querySelector('header').getBoundingClientRect().bottom; return { h, top: window.__target().getBoundingClientRect().top }; })()`);
     assert.ok(t.top >= t.h - 0.5, `${what}: the target's top is ${t.top} px, under the header that ends at ${t.h} px`);
   };

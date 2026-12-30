@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { launch } from '../harness/browser.mjs';
 import { COPY_OK, GUARDED, MD_DONE, READY, STATUS } from '../harness/page-helpers.mjs';
 import { outDir, render, serve } from '../harness/serve.mjs';
-import { writeRound } from '../fixtures/round.mjs';
+import { round, writeRound } from '../fixtures/round.mjs';
 
 const dir = outDir('interview');
 let b, s, url;
@@ -30,13 +30,13 @@ describe('interview page', () => {
         title: document.title, topic: document.querySelector('#topic').textContent,
         cards: document.querySelectorAll('main > article').length, nav: [...document.querySelectorAll('#qnav a')].map((a) => a.textContent + '>' + a.getAttribute('href')),
         decided: document.querySelector('main > details summary').textContent,
-        badges: [...c1.querySelectorAll('header .badge')].map((x) => x.textContent),
-        optionCards: c1.querySelectorAll('[style*="grid-row"]').length, recommended: c1.querySelectorAll('.badge-primary:not(.badge-outline)').length,
+        meta: [...c1.querySelectorAll('header [data-meta] > *')].map((x) => x.textContent), undo: c1.querySelector('[data-undo]').textContent,
+        optionCards: c1.querySelectorAll('[style*="grid-row"]').length, recommended: c1.querySelectorAll('[data-rec]').length,
         radios: c1.querySelectorAll('input[type=radio]').length, boxes: document.querySelectorAll('#card-q02 input[type=checkbox]').length,
         figures: c1.querySelectorAll('figure').length, mock: c1.querySelectorAll('iframe[data-mock]').length, table: c1.querySelectorAll('table').length,
         img: c1.querySelectorAll('figure img').length, note: c1.textContent.includes('Lưu ý: Check the numbers'),
         fileButtons: [...c1.querySelectorAll('figure button')].filter((x) => x.textContent === 'Xem toàn file').length,
-        pathLinks: c1.querySelectorAll('a[title="Xem file"]').length, why: c1.textContent.includes('Vì sao cần chốt'),
+        pathLinks: c1.querySelectorAll('a[title="Xem file"]').length, why: c1.querySelector('[data-why]').textContent.startsWith('The module needs one before the next step.'),
         recommendation: c1.textContent.includes('Claude đề xuất B. Checked add'), parts: [...c1.textContent.matchAll(/Ví dụ: /g)].length,
         chosen: document.querySelector('aside span').textContent,
       };
@@ -46,7 +46,8 @@ describe('interview page', () => {
     assert.equal(r.cards, 2);
     assert.deepEqual(r.nav, ['Câu 1>#card-q01', 'Câu 2>#card-q02']);
     assert.equal(r.decided, 'Đã chốt trước đó (2)');
-    assert.deepEqual(r.badges.slice(0, 4), ['Câu 1', 'Design', 'Dễ đổi về sau', 'Chưa chọn']);
+    assert.deepEqual(r.meta, ['Câu 1', 'Design', 'Chưa chọn']);
+    assert.ok(r.undo.startsWith('Dễ đổi về sau'), r.undo);
     assert.equal(r.optionCards, 3);
     assert.equal(r.recommended, 1);
     assert.equal(r.radios, 5);
@@ -201,7 +202,7 @@ describe('interview page', () => {
     assert.equal(await b.eval(`document.querySelector('#qnav a').textContent`), 'Câu 1 ✓');
     assert.equal(await b.eval(`document.querySelector('#qnav a').classList.contains('btn-outline')`), false);
     assert.equal(await b.eval(`document.querySelector('aside span').textContent`), '1/2 câu');
-    assert.equal(await b.eval(`document.querySelector('#card-q01 header .badge:last-child').textContent`), 'Đã chọn');
+    assert.equal(await b.eval(`document.querySelector('#card-q01 header [data-state]').textContent`), 'Đã chọn');
     await b.click('#q02-opt-y');
     assert.equal(await b.eval(`document.querySelector('aside span').textContent`), '2/2 câu');
   });
@@ -229,15 +230,14 @@ describe('interview page', () => {
     await b.click('#topic');
     assert.equal(await b.eval(GUARDED), true);
     const len = await b.eval('history.length');
-    const view = (height) => b.send('Emulation.setDeviceMetricsOverride', { width: 1400, height, deviceScaleFactor: 1, mobile: false });
-    await view(400);
+    await b.resize(1400, 400);
     try {
       await b.click('#qnav a:nth-of-type(2)');
       await b.until(`location.hash === '#card-q02'`);
       const r = await b.eval(`({ len: history.length, top: document.querySelector('#card-q02').getBoundingClientRect().top, header: document.querySelector('header').getBoundingClientRect().bottom })`);
       assert.equal(r.len, len);
       assert.ok(r.top >= r.header - 2 && r.top < r.header + 40, 'the card sits just below the header: ' + JSON.stringify(r));
-    } finally { await view(1000); }
+    } finally { await b.resize(1400, 1000); }
     await b.click('#q01-opt-b');
     await b.click('#q02-opt-x');
     await b.eval(COPY_OK);
@@ -371,8 +371,8 @@ describe('interview page Markdown', () => {
     await mb.until(MD_DONE, { what: 'every box' });
     const r = await mb.eval(`(() => {
       const c1 = document.querySelector('#card-q01'), c2 = document.querySelector('#card-q02');
-      const opt = c2.querySelector('.bg-base-200 [data-md-box] figure');
-      return { p: [...c1.querySelectorAll('.gap-2 > [data-md-box] ul')].some((u) => [...u.children].map((l) => l.textContent.trim()).join() === 'c,d'),
+      const opt = c2.querySelector('[data-part="example"] [data-md-box] figure');
+      return { p: [...c1.querySelectorAll('[data-context] > [data-md-box] ul')].some((u) => [...u.children].map((l) => l.textContent.trim()).join() === 'c,d'),
         means: !![...c2.querySelectorAll('[data-md-box]')].find((x) => x.textContent.includes('Means fence') && x.querySelector('figure')),
         example: !!opt, item: !![...c2.querySelectorAll('li [data-md-box] figure')].length }; })()`);
     assert.ok(r.p, JSON.stringify(r));
@@ -384,7 +384,7 @@ describe('interview page Markdown', () => {
   it('recommendation why renders Markdown after its lead', async () => {
     await open(false);
     await mb.until(MD_DONE, { what: 'every box' });
-    const r = await mb.eval(`(() => { const b = [...document.querySelectorAll('#card-q03 div')].find((x) => x.className.includes('border-l-[3px] border-primary')).querySelector('[data-md-box]');
+    const r = await mb.eval(`(() => { const b = document.querySelector('#card-q03 [data-rec-why] [data-md-box]');
       return { first: b.firstElementChild.textContent, li: b.querySelectorAll('ul li').length }; })()`);
     assert.ok(r.first.startsWith('Claude đề xuất'), r.first);
     assert.equal(r.li, 2);
@@ -394,7 +394,7 @@ describe('interview page Markdown', () => {
     await open(true);
     const r = await mb.eval(`(() => { const q = document.querySelector('#card-q02');
       const boxes = [...document.querySelectorAll('[data-md-box]')];
-      return { off: boxes.every((x) => x.dataset.md === 'off'), figs: q.querySelectorAll('.alert-warning figure').length, all: q.querySelectorAll('figure').length, plain: [...document.querySelectorAll('#card-q03 div')].find((x) => x.className.includes('border-l-[3px] border-primary')).textContent }; })()`);
+      return { off: boxes.every((x) => x.dataset.md === 'off'), figs: q.querySelectorAll('.alert-warning figure').length, all: q.querySelectorAll('figure').length, plain: document.querySelector('#card-q03 [data-rec-why]').textContent }; })()`);
     assert.ok(r.off);
     assert.equal(r.figs, 1);
     assert.equal(r.all, 4, 'note, list item, means and example fences');
@@ -425,32 +425,32 @@ describe('interview page Markdown', () => {
     await open(false);
     await mb.until(MD_DONE, { what: 'the why boxes' });
     const r = await mb.eval(`(() => {
-      const divs = [...document.querySelectorAll('#card-q01 .alert-info > div')];
-      const q3 = document.querySelector('#card-q03 .alert-info > div');
-      const [why, undo] = divs; const q2 = document.querySelector('#card-q02 .alert-info > div');
+      const divs = [...document.querySelectorAll('#card-q01 [data-why] > div, #card-q01 [data-undo] > div')];
+      const q3 = document.querySelector('#card-q03 [data-why] > div');
+      const [why, undo] = divs; const q2 = document.querySelector('#card-q02 [data-why] > div');
       return {
         n: divs.length, md: divs.every((x) => x.dataset.md === ''), why: why.textContent, bq: !!why.querySelector('blockquote ol'),
         li: why.querySelectorAll('blockquote ol li').length, link: !!why.querySelector('ul a[title="Xem file"]'),
         em: [...why.querySelectorAll('em')].map((e) => e.textContent), undo: undo.textContent, undoLi: undo.querySelectorAll('ul li').length,
-        q2first: q2.firstElementChild.tagName, q2lead: q2.firstElementChild.textContent, q2li: [...q2.querySelectorAll('li')].map((l) => l.textContent), q2ul: q2.querySelectorAll('ul').length,
-        q3: [...q3.children].map((c) => c.tagName), q3lead: q3.firstElementChild.textContent,
+        q2first: q2.firstElementChild.tagName, q2text: q2.textContent.trim(), q2li: [...q2.querySelectorAll('li')].map((l) => l.textContent), q2ul: q2.querySelectorAll('ul').length,
+        q3: [...q3.children].map((c) => c.tagName), q3text: q3.textContent.trim(),
       }; })()`);
     assert.equal(r.n, 2);
     assert.ok(r.md);
-    assert.ok(r.why.startsWith('Vì sao cần chốt:'));
+    assert.ok(r.why.startsWith('Lead line.'), r.why);
     assert.ok(r.bq);
     assert.equal(r.li, 2);
     assert.ok(r.link);
     assert.deepEqual(r.em, ['Bản dịch:']);
     assert.ok(r.undo.startsWith('Dễ đổi về sau:'));
     assert.equal(r.undoLi, 2);
-    assert.equal(r.q2first, 'P');
-    assert.ok(r.q2lead.startsWith('Vì sao cần chốt:'));
+    assert.equal(r.q2first, 'UL');
+    assert.ok(r.q2text.startsWith('first'), r.q2text);
     assert.equal(r.q2ul, 1);
     assert.deepEqual(r.q2li, ['first', 'second']);
-    assert.deepEqual(r.q3.slice(0, 2), ['P', 'BLOCKQUOTE']);
-    assert.ok(r.q3lead.startsWith('Vì sao cần chốt:'));
-    await mb.eval(`document.querySelector('#card-q01 .alert-info a[title="Xem file"]').click()`);
+    assert.deepEqual(r.q3.slice(0, 2), ['BLOCKQUOTE', 'OL']);
+    assert.ok(r.q3text.startsWith('quoted'), r.q3text);
+    await mb.eval(`document.querySelector('#card-q01 [data-why] a[title="Xem file"]').click()`);
     await mb.until(`!!document.querySelector('dialog[open]')`, { what: 'the file viewer' });
     assert.equal(mb.unexpectedErrors().length, 0);
   });
@@ -464,7 +464,7 @@ describe('interview page Markdown', () => {
 
   it('why box falls back when marked is blocked', async () => {
     await open(true);
-    const r = await mb.eval(`(() => { const x = document.querySelector('#card-q01 .alert-info > div');
+    const r = await mb.eval(`(() => { const x = document.querySelector('#card-q01 [data-why] > div');
       return { md: x.dataset.md, cls: !!x.querySelector('.whitespace-pre-line'), text: x.textContent, blocks: x.querySelectorAll('blockquote, ul').length }; })()`);
     assert.equal(r.md, 'off');
     assert.ok(r.cls);
@@ -472,5 +472,117 @@ describe('interview page Markdown', () => {
     assert.ok(r.text.includes('\n- see '));
     assert.equal(r.blocks, 0);
     assert.deepEqual(mb.unexpectedErrors().filter((e) => !/ERR_BLOCKED_BY_CLIENT|Failed to load resource/.test(e)), []);
+  });
+});
+
+describe('interview page layout', () => {
+  const layDir = outDir('interview-layout');
+  const four = ['a', 'b', 'c', 'd'].map((id) => ({ id, label: 'Option ' + id.toUpperCase(), means: 'Means ' + id + '.', pros: ['Pro ' + id], cons: ['Con ' + id] }));
+  let lb, main4, mainUrl;
+  const open = () => lb.goto(mainUrl, { ready: READY.interview });
+  before(async () => {
+    main4 = serve(writeRound(layDir, (d) => {
+      d.questions.push({ id: 'q03', n: 3, title: 'Four options', options: four.map((o) => (o.id === 'b' ? { id: o.id, label: o.label, pros: o.pros, cons: o.cons } : o)) },
+        { id: 'q04', n: 4, title: 'Bare', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] });
+    }), layDir + '/round.html');
+    mainUrl = await main4.url;
+    lb = await launch({ width: 1512 });
+  });
+  after(async () => { main4.kill(); await lb.close(); });
+
+  it('reads question, context, recommendation, options, answer', async () => {
+    await open();
+    const r = await lb.eval(`(() => {
+      const c = document.querySelector('#card-q01');
+      const parts = ['header', '[data-why]', '[data-undo]', '[data-context]'].map((s) => c.querySelector(s))
+        .concat([...c.querySelectorAll('button')].find((x) => x.textContent === 'Mở prototype ↗'), ['[data-rec-why]', '[data-options]', '[data-answer]'].map((s) => c.querySelector(s)));
+      const kind = (x) => x.matches('.alert-warning') ? 'note' : x.matches('[data-md-box]') ? 'p' : x.querySelector(':scope > table') ? 'table'
+        : x.querySelector('iframe[data-mock]') ? 'mockup' : x.querySelector('[data-mmd], figcaption') && x.querySelector('figcaption').textContent.startsWith('Flow') ? 'mermaid'
+        : x.querySelector('figcaption').textContent.startsWith('Before and after') ? 'diff' : x.querySelector('figcaption').textContent.startsWith('Tiny image') ? 'img' : 'code';
+      return { missing: parts.filter((p) => !p).length,
+        ordered: parts.every((p, i) => !i || !!(parts[i - 1].compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        context: [...c.querySelector('[data-context]').children].map(kind) };
+    })()`);
+    assert.equal(r.missing, 0);
+    assert.ok(r.ordered, 'the parts follow each other in the document');
+    assert.deepEqual(r.context, round().questions[0].context.map((b) => b.t));
+  });
+
+  it('shows every pro and con without a click', async () => {
+    await open();
+    const want = round().questions[0].options.flatMap((o) => [...o.pros, ...o.cons]).concat(four.flatMap((o) => [...o.pros, ...o.cons]));
+    const seen = await lb.eval(`[...document.querySelectorAll('main [data-options] li')].filter((li) => li.checkVisibility()).map((li) => li.textContent)`);
+    assert.deepEqual(want.filter((w) => !seen.includes(w)), []);
+  });
+
+  it('the choice sits on the option card', async () => {
+    await open();
+    await lb.eval('localStorage.clear()');
+    await open();
+    assert.equal(await lb.eval(`['a', 'b', 'c'].every((id) => !!document.querySelector('#q01-opt-' + id).closest('#card-q01 [style*="grid-row"]'))`), true);
+    await lb.eval(`window.__changes = 0; document.querySelector('main').addEventListener('change', () => window.__changes++)`);
+    await lb.click('#q01-opt-a');
+    assert.equal(await lb.eval(`document.querySelector('#q01-opt-a').checked && window.__changes`), 1);
+    await lb.click('#q02-opt-x');
+    assert.equal(await lb.eval(`document.querySelector('#q02-opt-x').checked && window.__changes`), 2, 'the card does not toggle a checkbox back');
+    await lb.eval('localStorage.clear()');
+  });
+
+  it('options stack below 1000 px', async () => {
+    const boxes = () => lb.eval(`(() => { const r = [...document.querySelectorAll('#card-q03 [style*="grid-row"]')].map((c) => c.getBoundingClientRect());
+      return { n: r.length, tops: new Set(r.map((b) => Math.round(b.top))).size, lefts: new Set(r.map((b) => Math.round(b.left))).size, sw: document.documentElement.scrollWidth, vw: innerWidth }; })()`);
+    try {
+      await open();
+      const wide = await boxes();
+      assert.deepEqual([wide.n, wide.tops, wide.lefts], [4, 1, 4]);
+      for (const width of [1000, 390]) {
+        await lb.resize(width, 1000);
+        const r = await boxes();
+        assert.deepEqual([r.n, r.lefts, r.sw], [4, 1, r.vw], width + ' px: ' + JSON.stringify(r));
+      }
+    } finally { await lb.resize(1512, 1000); }
+  });
+
+  it('stacked cards leave no gap for a part they do not have', async () => {
+    try {
+      await open();
+      await lb.resize(390, 1000);
+      const r = await lb.eval(`[...document.querySelectorAll('#card-q03 [style*="grid-row"]')].map((c) => {
+        const parts = [...c.children].filter((x) => x.textContent.trim()).map((x) => x.getBoundingClientRect());
+        const gaps = parts.slice(1).map((p, i) => Math.round(p.top - parts[i].bottom));
+        return { gaps, end: Math.round(c.getBoundingClientRect().bottom - parts.at(-1).bottom) };
+      })`);
+      assert.equal(r.length, 4);
+      assert.ok(r[1].gaps.length < r[0].gaps.length, 'the second option has a part less: ' + JSON.stringify(r));
+      for (const c of r) assert.deepEqual([c.gaps.filter((g) => g !== 10), c.end], [[], 15], JSON.stringify(r));
+    } finally { await lb.resize(1512, 1000); }
+  });
+
+  it('the note box holds its two-line placeholder on a phone', async () => {
+    try {
+      await open();
+      await lb.resize(390, 1000);
+      assert.ok(await lb.eval(`document.querySelector('#q01-note').getBoundingClientRect().height`) >= 66);
+    } finally { await lb.resize(1512, 1000); }
+  });
+
+  it('leaves out the parts a question does not have', async () => {
+    await open();
+    assert.equal(await lb.eval(`document.querySelectorAll('#card-q04 :is([data-why], [data-undo], [data-context], [data-rec-why])').length`), 0);
+  });
+
+  it('the status message shows under the header while scrolled', async () => {
+    await open();
+    // Only the last question stays unanswered, so the jump to it keeps the page scrolled.
+    await lb.eval(`for (const id of ['q01-opt-a', 'q02-opt-x', 'q03-opt-a']) document.getElementById(id).click()`);
+    await lb.eval(`scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })`);
+    // A script click: a mouse click would first scroll the sticky header's button into view, which moves the page to the top.
+    await lb.eval(`document.querySelector('aside .btn-primary').click()`);
+    await lb.until(`${STATUS} !== ''`);
+    // Waits until the jump to the unanswered question has stopped.
+    await lb.eval(`new Promise((r) => { let last = -1, n = 0; (function f() { n = scrollY === last ? n + 1 : 0; last = scrollY; n >= 6 ? r() : setTimeout(f, 50); })(); })`);
+    const r = await lb.eval(`(() => { const p = document.querySelector('aside p[role=status]').getBoundingClientRect();
+      return { top: p.top, bottom: p.bottom, head: document.querySelector('header').getBoundingClientRect().bottom, vh: innerHeight, y: scrollY }; })()`);
+    assert.ok(r.y > 0 && r.top >= r.head && r.bottom <= r.vh, JSON.stringify(r));
   });
 });

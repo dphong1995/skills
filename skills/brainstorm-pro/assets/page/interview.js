@@ -1,10 +1,10 @@
-import { $, btnCls, el, FOCUS, KEY_HINT, kbd, LIST, TEXTAREA, PC } from './dom.js';
+import { $, btnCls, el, FOCUS, KEY_HINT, kbd, LIST, TEXTAREA } from './dom.js';
 import { plain } from './strings.js';
 import { inline } from './text.js';
 import { mdBox } from './markdown.js';
-import { codeBlock, mockBlock } from './blocks.js';
 import { block } from './context.js';
-import { copyText, fabMsg, fit, INTERVIEW_CARD, main, out, postText, say, sayFor, sendMode, storage } from './fab.js';
+import { keyOf, optionGrid } from './option-grid.js';
+import { copyText, fit, INTERVIEW_CARD, main, notice, postText, say, sayFor, sendMode, storage } from './fab.js';
 import { imageInput, images, imageStrip, imgLines } from './images.js';
 import { shortcuts } from './shortcuts.js';
 import { interviewKeys } from './interview-keys.js';
@@ -12,14 +12,12 @@ import { closeTab, guardLeave } from './leave.js';
 import { t } from './i18n.js';
 
 export const interviewPage = () => {
-  const KEYS = 'ABCDEFGHIJ';
-  const keyOf = (i) => KEYS[i] || String(i + 1);
   const OTHER = { id: 'other', label: t('optOther'), means: t('otherMeans') };
   const EXPLAIN = { id: 'explain', label: t('optExplain'), means: t('explainMeans') };
   // Classes decorate() (markdown.js) gives a why box late; here so their first use does not rebuild the Tailwind stylesheet.
-  document.body.append(el('div', { hidden: true, class: [LIST, 'list-decimal list-disc list-none pl-0 border-l-[3px] border-base-300 pl-3 text-muted',
-    'checkbox checkbox-xs align-[-2px] me-1.5 disabled:opacity-100 disabled:cursor-default', 'table table-sm text-[13px] [&_thead]:whitespace-normal [&_th]:align-top [&_td]:align-top',
-    'bg-base-200 text-base-content overflow-x-auto rounded-box link link-primary'].join(' ') }));
+  document.body.append(el('div', { hidden: true, class: [LIST, 'list-decimal list-disc list-none pl-0',
+    'checkbox checkbox-xs align-[-2px] me-1.5 disabled:opacity-100 disabled:cursor-default',
+    'link link-primary'].join(' ') }));
   const Q = D.questions;
   const nums = Q.map((q) => q.n);
   const range = nums.length > 1 ? t('questionRange', Math.min(...nums), Math.max(...nums)) : t('question', nums[0] ?? '');
@@ -27,42 +25,25 @@ export const interviewPage = () => {
   guardLeave();
   document.title = range + ' · ' + (D.topic || t('defaultTopic'));
   $('#topic').textContent = D.topic || t('defaultTopic');
-  const navLinks = Q.map((q) => el('a', { href: '#card-' + q.id, class: 'btn btn-xs btn-primary btn-outline font-mono font-medium' }));
+  const navLinks = Q.map((q) => el('a', { href: '#card-' + q.id, class: 'btn btn-xs btn-primary btn-outline px-1.5 font-mono font-medium' }));
   $('#qnav').append(...navLinks);
 
-  // One card per question: what to read first, the answer strip last. The card's DOM is the answer state.
+  // One section per question: what to read first, the answer last. Its DOM is the answer state.
   const questionCard = (q) => {
     const multi = !!q.multi;
     const own = q.options || [];
     const recId = q.recommendation ? q.recommendation.option : null;
     const options = [...own, OTHER, EXPLAIN];
-    const state = el('span', { class: 'badge badge-sm ml-auto normal-case tracking-normal' });
+    const state = el('span', { 'data-state': true, class: 'data-[done=true]:font-semibold data-[done=true]:text-[var(--color-success)]' });
     const inputs = [];
-    const optCards = new Map();
-    const otherBox = el('textarea', { id: q.id + '-other', rows: '1', hidden: true, class: TEXTAREA + ' flex-[1_1_18rem]', placeholder: t('yourOption'), 'aria-label': t('yourOptionAria') });
-    const note = el('textarea', { id: q.id + '-note', rows: '1', class: TEXTAREA + ' flex-[1_1_18rem]', placeholder: t('notePlaceholder'), 'aria-label': t('noteAriaQuestion', q.n ?? '') });
+    const otherBox = el('textarea', { id: q.id + '-other', rows: '1', hidden: true, class: TEXTAREA, placeholder: t('yourOption'), 'aria-label': t('yourOptionAria') });
+    const note = el('textarea', { id: q.id + '-note', rows: '1', class: TEXTAREA + ' max-sm:min-h-[66px]', placeholder: t('notePlaceholder'), 'aria-label': t('noteAriaQuestion', q.n ?? '') });
     otherBox.addEventListener('input', () => fit(otherBox));
     note.addEventListener('input', () => fit(note));
     const strip = imageStrip([otherBox, note]);
     imageInput(otherBox, strip);
     imageInput(note, strip);
 
-    // Option cards sit side by side and share rows (subgrid), so each part lines up across options.
-    const parts = own.map((o, i) => [
-      el('div', { class: 'flex flex-wrap items-baseline gap-x-2 gap-y-0.5' },
-        el('span', { class: 'font-mono font-semibold text-primary', text: keyOf(i) + '.' }),
-        el('span', { class: 'font-semibold' }, inline(o.label)),
-        o.id === recId ? el('span', { class: 'badge badge-xs badge-primary font-mono tracking-[.06em] uppercase', text: t('recommended') }) : null,
-        o.effort ? el('span', { class: 'ml-auto text-[12px] text-muted' }, t('effort'), inline(o.effort)) : null),
-      o.means ? mdBox(o.means) : null,
-      o.mockup ? mockBlock(o.mockup) : null,
-      o.code ? codeBlock(o.code) : null,
-      o.example ? el('div', { class: 'text-[13px] bg-base-200 rounded-md px-2 py-1' }, mdBox(o.example, el('strong', { text: t('example') }))) : null,
-      (o.pros && o.pros.length) || (o.cons && o.cons.length) ? el('ul', { class: 'grid gap-px content-start text-[13px]' },
-        (o.pros || []).map((p) => el('li', { class: PC + " before:content-['+'] before:text-[var(--color-success)]" }, inline(p))),
-        (o.cons || []).map((c) => el('li', { class: PC + " before:content-['–'] before:text-[var(--color-error)]" }, inline(c)))) : null,
-    ]);
-    const used = [0, 1, 2, 3, 4, 5].filter((s) => parts.some((p) => p[s]));
     // Picking an option, by a click on its card or by its key: a radio is checked, a checkbox toggles.
     const choose = (id) => {
       const input = inputs.find((x) => x.value === id);
@@ -70,26 +51,14 @@ export const interviewPage = () => {
       input.checked = multi ? !input.checked : true;
       input.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    // A click on the card picks the option like its button in the answer strip, unless it lands on a control or ends a text selection.
-    const optCard = (o, i) => {
-      const box = el('div', { class: 'card border px-3 py-2.5 grid grid-rows-subgrid min-w-0 cursor-pointer transition-[border-color,background-color] duration-150 motion-reduce:transition-none hover:border-[var(--color-primary)] data-[chosen=true]:bg-tint data-[chosen=true]:border-[var(--color-primary)] data-[chosen=true]:[box-shadow:inset_0_0_0_1px_var(--color-primary)] '
-        + (o.id === recId ? 'border-primary' : 'border-base-300'), style: 'grid-row: span ' + used.length,
-        onclick: (e) => {
-          if (e.target.closest('a, button, input, textarea, iframe') || String(getSelection())) return;
-          choose(o.id);
-        } },
-        used.map((s) => parts[i][s] || el('div')));
-      optCards.set(o.id, box);
-      return box;
-    };
 
-    // Each choice is a daisyUI button that is itself the radio (or checkbox); its label is drawn from aria-label.
+    // The input of one choice: a radio, or a checkbox on a multi question.
     const choice = (o, i) => {
       const builtin = o === OTHER || o === EXPLAIN;
       const input = el('input', { type: multi ? 'checkbox' : 'radio', name: 'choice-' + q.id, id: q.id + '-opt-' + o.id, value: o.id,
         'aria-label': (builtin ? '' : keyOf(i) + '. ') + plain(o.label) + (o.id === recId ? ' ★' : ''),
         title: builtin ? o.means : o.id === recId ? t('claudeRecommends') : null,
-        class: 'btn btn-sm font-medium checked:font-semibold' + (builtin ? ' btn-dash checked:bg-tint checked:text-[var(--color-primary)] checked:border-[var(--color-primary)]' : '') });
+        class: (multi ? 'checkbox checkbox-primary checkbox-sm' : 'radio radio-primary radio-sm') + ' shrink-0 mt-0.5' });
       inputs.push(input);
       input.addEventListener('change', () => {
         if (multi && input.checked) {
@@ -102,47 +71,49 @@ export const interviewPage = () => {
       return input;
     };
 
+    // The option inputs are built first, so `inputs` follows the order of `options`.
+    const grid = own.length ? optionGrid({ own, recId, inputFor: choice, choose }) : null;
+    const extras = [OTHER, EXPLAIN].map((o) => el('label', { class: 'flex items-start gap-2.5 cursor-pointer', title: o.means }, choice(o), o.label));
+
     const recI = own.findIndex((o) => o.id === recId);
     const hasUndo = q.reversible != null;
     let protoUrl;
-    const undoText = t(q.reversible ? 'easyUndo' : 'hardUndo');
+    // The line "easy / hard to change later", with the reason when the round gives one; hard is bold in the warning color.
+    const undoLine = () => {
+      const lead = el(q.reversible ? 'span' : 'strong', { class: q.reversible ? null : 'text-warning', text: t(q.reversible ? 'easyUndo' : 'hardUndo') + (q.reversibleWhy ? ': ' : '') });
+      return el('div', { 'data-undo': true, class: 'text-[15px] text-muted' }, q.reversibleWhy ? mdBox(q.reversibleWhy, lead) : el('p', {}, lead));
+    };
+    // In reading order: the question, why, the context, the recommendation, the options, the rest of the answer.
     const card = el('article', { class: INTERVIEW_CARD, id: 'card-' + q.id },
       el('header', { class: 'grid gap-1' },
-        el('div', { class: 'flex flex-wrap items-center gap-1.5 font-mono tracking-[.06em] uppercase' },
-          el('span', { class: 'badge badge-sm badge-primary badge-outline', text: t('question', q.n ?? '') }),
-          q.stage ? el('span', { class: 'badge badge-sm badge-ghost text-muted', text: q.stage }) : null,
-          hasUndo ? el('span', { class: 'badge badge-sm normal-case tracking-normal ' + (q.reversible ? 'badge-success badge-outline' : 'badge-warning badge-soft font-semibold'),
-            title: q.reversibleWhy || null, text: undoText }) : null,
+        el('div', { 'data-meta': true, class: 'flex flex-wrap items-baseline gap-x-3 text-[15px] text-muted' },
+          el('span', { text: t('question', q.n ?? '') }),
+          q.stage ? el('span', { text: q.stage }) : null,
+          multi ? el('span', { text: t('chooseMany') }) : null,
           state),
-        el('h2', { class: 'text-[18px] leading-[1.35] font-bold text-balance' }, inline(q.title))),
-      q.why || (hasUndo && q.reversibleWhy) ? el('div', { class: 'alert alert-soft alert-info block text-base-content text-[14px] leading-normal px-3 py-1.5 [&_strong]:text-[var(--color-info)]' },
-        q.why ? mdBox(q.why, el('strong', { text: t('whyDecide') })) : null,
-        hasUndo && q.reversibleWhy ? mdBox(q.reversibleWhy, el('strong', { text: undoText + ': ' })) : null) : null,
-      D.protos && D.protos[q.id] ? el('div', { class: 'flex flex-wrap items-center gap-2' },
-        el('button', { type: 'button', class: 'btn btn-sm', text: t('openPrototype'),
+        el('h2', { class: 'text-[27px] leading-[1.3] font-bold tracking-[-.01em] text-balance' }, inline(q.title))),
+      q.why ? el('div', { 'data-why': true, class: '-mt-2' }, mdBox(q.why)) : null,
+      hasUndo ? undoLine() : null,
+      q.context && q.context.length ? el('div', { 'data-context': true, class: 'grid gap-5 min-w-0' }, q.context.map(block)) : null,
+      D.protos && D.protos[q.id] ? el('div', { class: 'flex flex-wrap items-center gap-3' },
+        el('button', { type: 'button', class: btnCls(), text: t('openPrototype'),
           onclick: () => { protoUrl ||= URL.createObjectURL(new Blob([D.protos[q.id]], { type: 'text/html' })); window.open(protoUrl, '_blank', 'noopener'); } }),
-        el('span', { class: 'text-[12px] text-muted', text: t('prototypeHint', own.length) })) : null,
-      q.context && q.context.length ? el('div', { class: 'grid gap-2 min-w-0' }, q.context.map(block)) : null,
-      own.length ? el('div', { class: 'grid gap-x-2 gap-y-1.5 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]'
-        + (own.length === 4 ? ' max-[1060px]:grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]' : '') }, own.map(optCard)) : null,
-      q.recommendation ? el('div', { class: 'border-l-[3px] border-primary px-2.5 py-0.5' },
+        el('span', { class: 'text-[15px] text-muted', text: t('prototypeHint', own.length) })) : null,
+      q.recommendation ? el('div', { 'data-rec-why': true, class: 'min-w-0' },
         mdBox(q.recommendation.why, el('strong', { class: 'text-primary' }, t('claudeRecommends'), ' ' + keyOf(recI) + '. ', inline(own[recI].label), ': '))) : null,
-      el('div', { class: 'border-t border-dashed border-base-300 pt-2.5 grid gap-2' },
-        el('div', { class: 'flex items-baseline gap-2' },
-          el('span', { class: 'font-mono text-[11px] font-medium tracking-[.06em] uppercase text-muted', text: t('answerLabel') }),
-          el('span', { class: 'text-[12px] text-muted', text: t(multi ? 'chooseMany' : 'chooseOne') })),
-        el('div', { class: 'flex flex-wrap gap-1.5' }, options.map(choice)),
-        el('div', { class: 'flex flex-wrap gap-2' }, otherBox, note),
-        strip));
+      grid ? el('div', { class: 'grid gap-2 min-w-0' },
+        el('p', { class: 'text-[15px] text-muted', text: t(multi ? 'chooseMany' : 'chooseOne') }),
+        grid.node) : null,
+      el('div', { 'data-answer': true, class: 'grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-7 gap-y-3 max-[1001px]:grid-cols-1' },
+        el('div', { class: 'grid gap-2.5 pt-2' }, extras),
+        el('div', { class: 'grid gap-2 min-w-0' }, otherBox, note, strip)));
     const otherInput = inputs[own.length];
 
     function refresh() {
       const done = inputs.some((i) => i.checked);
       state.textContent = t(done ? 'chosen' : 'notChosen');
-      state.classList.toggle('badge-success', done);
-      state.classList.toggle('badge-soft', done);
-      state.classList.toggle('badge-ghost', !done);
-      for (const i of inputs) if (optCards.has(i.value)) optCards.get(i.value).dataset.chosen = String(i.checked);
+      state.dataset.done = String(done);
+      for (const i of inputs) if (grid && grid.cards.has(i.value)) grid.cards.get(i.value).dataset.chosen = String(i.checked);
       otherBox.hidden = !otherInput.checked;
       strip.refresh();
       card.classList.remove('attention');
@@ -191,7 +162,7 @@ export const interviewPage = () => {
     };
   };
 
-  const fabCount = el('span', { class: 'font-mono text-[12px] text-muted whitespace-nowrap' });
+  const fabCount = el('span', { class: 'text-[15px] text-muted whitespace-nowrap' });
   let cards = [];
 
   const store = storage('interview-draft:' + location.pathname);
@@ -261,10 +232,10 @@ export const interviewPage = () => {
   };
   const submit = () => (sendMode ? (sendBtn.disabled ? null : sendAll()) : copyAll());
 
-  document.body.append(el('aside', { class: 'toast toast-end z-10 items-end', 'aria-label': t('sendAnswers') }, fabMsg, out,
-    el('div', { class: 'flex items-center gap-1.5 bg-base-100 border border-base-300 rounded-box py-1 pr-1 pl-3 shadow-lg' }, fabCount, acceptBtn,
-      sendMode ? [el('button', { type: 'button', class: btnCls(), title: t('copyToPaste'), onclick: copyAll }, 'Copy'), sendBtn]
-        : el('button', { type: 'button', class: btnCls('primary'), onclick: copyAll }, t('copyAnswers'), kbd(KEY_HINT, 'kbd-xs')))));
+  // The actions sit in the top bar; the message and the copy box inside are fixed under it (fab.js).
+  $('header .navbar').append(el('aside', { class: 'flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 ml-auto', 'aria-label': t('sendAnswers') }, notice, fabCount, acceptBtn,
+    sendMode ? [el('button', { type: 'button', class: btnCls(), title: t('copyToPaste'), onclick: copyAll }, 'Copy'), sendBtn]
+      : el('button', { type: 'button', class: btnCls('primary'), onclick: copyAll }, t('copyAnswers'), kbd(KEY_HINT, 'kbd-xs'))));
   shortcuts({ targets: () => cards.map((c) => c.card), helpSlot: $('#qnav'), keys: (sc) => interviewKeys(sc, { cards, submit }) });
   updateFab();
 

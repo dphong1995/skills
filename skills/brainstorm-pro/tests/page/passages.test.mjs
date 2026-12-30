@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { launch, sleep } from '../harness/browser.mjs';
 import { ADDER, IMAGE_HELPERS, PASSAGE_HELPERS, READY } from '../harness/page-helpers.mjs';
 import { FIXTURES, outDir, parseAnswers, serve } from '../harness/serve.mjs';
@@ -194,7 +194,7 @@ describe('highlight comments on the review page', () => {
     await b.click(`mark[data-c="${ids.table}"]`);
     assert.equal(await b.eval(`document.activeElement === T.ta(${JSON.stringify(ids.table)})`), true);
     assert.equal(await b.eval(`[...document.querySelectorAll('mark[data-c="${ids.table}"]')].every((m) => m.dataset.active === 'true')`), true);
-    assert.equal(await b.eval(`document.querySelector('aside span').textContent`), '9 góp ý');
+    assert.equal(await b.eval(`document.querySelector('[data-count]').textContent`), '9 góp ý');
   });
 
   it('brings comments, marks, images and the section note back after a reload', async () => {
@@ -340,7 +340,7 @@ describe('highlight comments on the review page', () => {
     await b.eval(`document.querySelector('[aria-label="Góp ý: Chung"]').focus()`);
     const code = await edit('first = ', 'second = ');
     await b.eval(`T.type(${JSON.stringify(code)}, 'first = 5;\\nconst second = 6;')`);
-    assert.equal(await b.eval(`document.querySelector('aside span').textContent`), '3 góp ý');
+    assert.equal(await b.eval(`document.querySelector('[data-count]').textContent`), '3 góp ý');
     await b.eval('window.__saved = localStorage.getItem("doc-draft:" + location.pathname)');
     await b.goto(url, { ready, doc: true });
     await b.eval(PASSAGE_HELPERS + IMAGE_HELPERS);
@@ -359,5 +359,49 @@ describe('highlight comments on the review page', () => {
       'const second = 6;»',
       `[§ Risks · lines ${lineOf('A long risk paragraph')}] «${LONG}» ⇒ «changed text»`,
     ]);
+  });
+});
+
+describe('highlight comments on label rows', () => {
+  before(async () => { b = await launch(); });
+  after(async () => { s.kill(); await b.close(); });
+
+  it('a label row takes a passage note with its own line', async () => {
+    const src = dir + '/labels.md';
+    writeFileSync(src, '# Labels\n\n' + [1, 2, 3].map((i) => `## Extra ${i}\n\nText.\n\n`).join('')
+      + '## Rows\n\n- **Alpha:** first words\n- **Beta:** second words\n\n## Plain\n\n- **Delta:** third words\n- no label\n');
+    const at = (x) => readFileSync(src, 'utf8').split('\n').findIndex((l) => l.includes(x)) + 1;
+    s = serve(src, `${dir}/labels/review-01.html`);
+    await b.goto(await s.url, { ready: READY.review, doc: true });
+    await b.eval(PASSAGE_HELPERS);
+    for (const [from, to, text] of [['Beta:', 'second words', 'on a row'], ['Delta:', 'third words', 'on a bullet']]) {
+      const id = await comment(from, to, text);
+      assert.equal(await b.eval(`!!document.querySelector('[data-hl="${id}"]').closest('li')`), true);
+    }
+    assert.equal(await b.eval(`(() => { const li = document.querySelector('[data-hl]').closest('li'); return Math.round(li.querySelector('[data-hl]').getBoundingClientRect().width - li.getBoundingClientRect().width); })()`), 0, 'the box spans both columns');
+    await b.press('Enter', { meta: true });
+    await b.press('Enter', { meta: true });
+    await b.choose('s');
+    const r = await s.answers();
+    assert.deepEqual(r.lines, ['Decision: Revise', `[§ Rows · lines ${at('Beta:')}] «Beta: second words» → on a row`, `[§ Plain · lines ${at('Delta:')}] «Delta: third words» → on a bullet`]);
+  });
+});
+
+describe('passage buttons in a capped code block', () => {
+  before(async () => { b = await launch({ height: 860 }); });
+  after(async () => { s.kill(); await b.close(); });
+
+  it('stay in the window and the block when the end of the selection is scrolled out', async () => {
+    const md = `${dir}/long-code.md`;
+    const code = Array.from({ length: 60 }, (_, i) => 'row ' + (i + 1) + ' of the block').join('\n');
+    writeFileSync(md, '# Long\n\n## One\n\nText.\n\n```text\n' + code + '\n```\n\n' + ['Two', 'Three', 'Four', 'Five'].map((h) => '## ' + h + '\n\nText.').join('\n\n') + '\n');
+    s = serve(md, `${dir}/long-code/review-01.html`);
+    await b.goto(await s.url, { ready: READY.review, doc: true });
+    await b.eval(PASSAGE_HELPERS);
+    await b.eval(`T.select('row 1 of', 'row 60 of the block')`);
+    await b.until(`T.adder() !== 'hidden'`, { timeout: 3000 });
+    const r = await b.eval(`(() => { const a = document.querySelector('[data-adders]').getBoundingClientRect(), f = document.querySelector('main figure').getBoundingClientRect();
+      return { a: [a.top, a.bottom], f: [f.top, f.bottom], vh: innerHeight }; })()`);
+    assert.ok(r.a[0] >= Math.max(0, r.f[0]) && r.a[1] <= Math.min(r.vh, r.f[1]), JSON.stringify(r));
   });
 });

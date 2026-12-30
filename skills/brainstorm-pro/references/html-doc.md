@@ -20,8 +20,10 @@ belongs to.
 
 Run the command from the repo root: `` `path:N-M` `` spans resolve against it and open the file in
 the page's viewer, as on the interview page; Markdown links to local files resolve against the
-`.md`'s directory. Write so the page reads well: `##` sections (each becomes a card and a nav
-link), `###` subsections, tables, fenced code with a language, `mermaid` fences, `- [ ]` task lists.
+`.md`'s directory. Write so the page reads well: `##` sections (each gets a contents link), `###`
+subsections, tables, fenced code with a language, `mermaid` fences, `- [ ]` task lists. A list of two
+or more items that all read `- **Label:** text` (the colon inside the bold) is drawn as label rows: the
+labels in one column, the text beside them.
 Raw HTML in the Markdown shows as text, except `<a href="http(s)://…">` links and Jira mention spans (`<span data-type="mention" data-user-id="…">`), so a Jira draft written in `contentFormat: html` reads as it will post.
 
 Write a document that goes on a page in the user's language (the `language` setting when set, else the language the user writes in), even where the project's
@@ -33,10 +35,14 @@ Keep one `review-<slug>/` directory per document and number the pages: each serv
 compared with the one before (state in `review-<slug>/.review-state.json`), so the page says
 `Round N` (`lần N`, Vietnamese), lists the sections changed, added and removed, and badges them.
 
-On a served page every `##` and `###` heading has a **Note** (Góp ý) button and a **General notes** (Góp ý chung) box
-closes the page; selecting text shows a **Note** button that marks the passage and opens a note
+The contents (the `##` sections) are on the left and the document in the middle. A served page has a review
+panel on the right: **General notes** (Góp ý chung), the note count, **Send notes** and **Approve**. In a
+window narrower than 1180 px it is one column: the contents become a row above the document, General notes
+closes the page and the two buttons are fixed at the bottom of the window.
+
+On a served page every `##` and `###` heading has a **Note** (Góp ý) button; selecting text shows a **Note** button that marks the passage and opens a note
 under it; next to it, for a selection inside one block, **Change to** (Sửa thành) opens a box to type the replacement
-text (an unchanged box counts as empty); code blocks have a Copy button; the bar has **Approve** (Duyệt) and **Send notes** (Gửi góp ý)
+text (an unchanged box counts as empty); code blocks have a Copy button; the panel has **Approve** (Duyệt) and **Send notes** (Gửi góp ý)
 (Cmd/Ctrl+Enter). With at least one note, every send (either button, `⌘Enter`, `⌘⇧Enter`) first asks in a dialog:
 **Approve** (`D`: apply the notes and go on) or **Revise** (Cần sửa; `S`: revise and show again), no default, `Enter` does
 nothing; with no notes Approve sends at once. Note boxes take pasted or

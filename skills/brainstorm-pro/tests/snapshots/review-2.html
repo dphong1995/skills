@@ -1,23 +1,25 @@
-<body class="bg-page text-base-content font-sans text-[14px] leading-normal">
+<body class="bg-page text-base-content font-sans text-[16px] leading-[1.65]">
 <header class="sticky top-0 z-5 bg-base-100 border-b border-base-300">
-  <div class="navbar min-h-0 max-w-[1312px] mx-auto px-4 py-2 flex-wrap justify-between gap-x-3 gap-y-1.5">
-    <h1 class="text-[15px] font-semibold leading-[1.35] min-w-0 me-auto" id="topic">Sample Spec</h1>
+  <div class="navbar min-h-0 max-w-[var(--page-w)] mx-auto px-[var(--gutter)] py-2 flex-wrap justify-between gap-x-3 gap-y-1.5">
+    <h1 class="text-[16px] font-semibold leading-[1.35] min-w-0 me-auto flex-1" id="topic">Sample Spec</h1>
 <span class="badge badge-sm badge-warning badge-soft whitespace-nowrap">Chờ duyệt · lần 2</span>
-    <div class="w-full flex items-center gap-1">
-<nav class="flex-1 min-w-0 flex gap-1 overflow-x-auto pb-0.5" id="qnav" aria-label="Các mục">
-<a href="#sec-1" class="btn btn-xs btn-ghost font-normal whitespace-nowrap">Overview</a>
-<a href="#sec-4" class="btn btn-xs btn-ghost font-normal whitespace-nowrap">Design</a>
-<a href="#sec-6" class="btn btn-xs btn-ghost font-normal whitespace-nowrap">Added</a>
-<a href="#sec-7" class="btn btn-xs btn-ghost font-normal whitespace-nowrap">Open</a>
-</nav>
+    
+  <div class="flex justify-end w-8 shrink-0">
 <button type="button" class="btn btn-xs btn-ghost -my-0.5" title="Phím tắt" aria-label="Phím tắt">
 <kbd class="kbd kbd-xs">?</kbd>
 </button>
 </div>
-  </div>
+</div>
 </header>
-<main class="max-w-[1312px] mx-auto px-4 pt-3.5 pb-20 grid gap-3.5" id="main">
-<div class="alert alert-soft alert-info block text-base-content text-[14px] leading-normal px-3 py-1.5 [&amp;_strong]:text-[var(--color-info)]">
+<div data-doc="" class="max-w-[var(--page-w)] mx-auto px-[var(--gutter)] pt-8 pb-20 grid grid-cols-[minmax(0,1fr)] items-start gap-12 max-[1180px]:gap-6 min-[1180px]:grid-cols-[210px_minmax(0,1fr)_300px] max-[1180px]:pb-28">
+<nav class="min-w-0 flex gap-1 overflow-x-auto pb-1 min-[1180px]:grid min-[1180px]:content-start min-[1180px]:gap-0 min-[1180px]:pb-0 min-[1180px]:sticky min-[1180px]:top-[calc(var(--head)+32px)] min-[1180px]:max-h-[calc(100vh-var(--head)-64px)] min-[1180px]:overflow-y-auto" id="qnav" aria-label="Các mục">
+<a href="#sec-1" class="shrink-0 whitespace-nowrap min-[1180px]:whitespace-normal wrap-anywhere px-3 py-1.5 text-[14px] leading-[1.4] text-muted no-underline hover:text-strong border-b-2 min-[1180px]:border-b-0 min-[1180px]:border-l-2 border-base-300 aria-[current=true]:border-[var(--color-primary)] aria-[current=true]:font-semibold aria-[current=true]:text-strong" aria-current="true">Overview</a>
+<a href="#sec-4" class="shrink-0 whitespace-nowrap min-[1180px]:whitespace-normal wrap-anywhere px-3 py-1.5 text-[14px] leading-[1.4] text-muted no-underline hover:text-strong border-b-2 min-[1180px]:border-b-0 min-[1180px]:border-l-2 border-base-300 aria-[current=true]:border-[var(--color-primary)] aria-[current=true]:font-semibold aria-[current=true]:text-strong">Design</a>
+<a href="#sec-6" class="shrink-0 whitespace-nowrap min-[1180px]:whitespace-normal wrap-anywhere px-3 py-1.5 text-[14px] leading-[1.4] text-muted no-underline hover:text-strong border-b-2 min-[1180px]:border-b-0 min-[1180px]:border-l-2 border-base-300 aria-[current=true]:border-[var(--color-primary)] aria-[current=true]:font-semibold aria-[current=true]:text-strong">Added</a>
+<a href="#sec-7" class="shrink-0 whitespace-nowrap min-[1180px]:whitespace-normal wrap-anywhere px-3 py-1.5 text-[14px] leading-[1.4] text-muted no-underline hover:text-strong border-b-2 min-[1180px]:border-b-0 min-[1180px]:border-l-2 border-base-300 aria-[current=true]:border-[var(--color-primary)] aria-[current=true]:font-semibold aria-[current=true]:text-strong">Open</a>
+</nav>
+<main class="min-w-0 grid grid-cols-[minmax(0,1fr)] content-start gap-3.5" id="main">
+<div class="alert alert-soft alert-info block text-base-content text-[15px] leading-normal px-3 py-2 [&amp;_strong]:text-[var(--color-info)]">
 <p>
 <strong>Lần 2: </strong>các mục thay đổi so với bản bạn xem lần trước.</p>
 <p>
@@ -33,32 +35,32 @@
 <span>Risks</span>
 </p>
 </div>
-<p class="text-[13px] text-muted">Tô đen một đoạn rồi bấm Góp ý để góp ý ngay chỗ đó; ⌘ Enter gửi tất cả · ? phím tắt.</p>
-<article class="card card-border border-base-300 bg-base-100 px-[18px] py-4 max-[520px]:px-3 max-[520px]:py-3.5 grid gap-3 min-w-0 transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none [&amp;.attention]:border-[var(--color-warning)] [&amp;.attention]:[box-shadow:0_0_0_3px_color-mix(in_oklab,var(--color-warning)_22%,transparent)]">
+<p class="text-[15px] text-muted">Tô đen một đoạn rồi bấm Góp ý để góp ý ngay chỗ đó; ⌘ Enter gửi tất cả · ? phím tắt.</p>
+<article class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 [article+&amp;]:mt-[42px]">
 <div class="grid gap-1.5 min-w-0" data-k="Intro" data-l="3-3">
 <p>An intro paragraph before the first section, with a few plain words.</p>
 </div>
 </article>
-<article class="card card-border border-base-300 bg-base-100 px-[18px] py-4 max-[520px]:px-3 max-[520px]:py-3.5 grid gap-3 min-w-0 transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none [&amp;.attention]:border-[var(--color-warning)] [&amp;.attention]:[box-shadow:0_0_0_3px_color-mix(in_oklab,var(--color-warning)_22%,transparent)]">
+<article class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 [article+&amp;]:mt-[42px]">
 <div class="flex flex-wrap items-center gap-x-2 gap-y-1 data-[current=true]:outline-2 data-[current=true]:outline-offset-2 data-[current=true]:outline-[var(--color-primary)]" data-k="Overview" data-l="5-5">
-<h2 id="sec-1" class="text-[18px] leading-[1.35] font-bold">Overview</h2>
-<button type="button" class="btn btn-xs  btn-ghost text-muted font-normal">Góp ý</button>
+<h2 id="sec-1" class="text-[24px] leading-[1.3] font-bold">Overview</h2>
+<button type="button" class="btn btn-xs text-[13px]  btn-ghost text-muted font-normal">Góp ý</button>
 </div>
 <div class="grid gap-1.5" data-note="" hidden="">
-<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px]" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Overview">
+<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Overview">
 </textarea>
 <div class="flex flex-wrap gap-1.5 empty:hidden">
 </div>
 </div>
 <div class="grid gap-1.5 min-w-0" data-k="Overview" data-l="7-7">
-<p>The overview paragraph points at <a href="#" class="font-mono text-[.86em] bg-base-200 rounded px-[.3em] py-[.05em] wrap-anywhere link link-primary decoration-dotted underline-offset-2 hover:decoration-solid" title="Xem file">fixtures/code.ts:2-4</a> and at <a href="code.ts" class="link link-primary">the code file</a> for details.</p>
+<p>The overview paragraph points at <a href="#" class="font-mono text-[.86em] bg-code rounded px-[.3em] py-[.05em] wrap-anywhere link link-primary decoration-dotted underline-offset-2 hover:decoration-solid" title="Xem file">fixtures/code.ts:2-4</a> and at <a href="code.ts" class="link link-primary">the code file</a> for details.</p>
 </div>
 <div class="flex flex-wrap items-center gap-x-2 gap-y-1 data-[current=true]:outline-2 data-[current=true]:outline-offset-2 data-[current=true]:outline-[var(--color-primary)]" data-k="Overview › Goals" data-l="9-9">
-<h3 id="sec-2" class="text-[15.5px] leading-[1.35] font-semibold">Goals</h3>
-<button type="button" class="btn btn-xs  btn-ghost text-muted font-normal">Góp ý</button>
+<h3 id="sec-2" class="text-[18px] leading-[1.35] font-semibold">Goals</h3>
+<button type="button" class="btn btn-xs text-[13px]  btn-ghost text-muted font-normal">Góp ý</button>
 </div>
 <div class="grid gap-1.5" data-note="" hidden="">
-<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px]" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Overview › Goals">
+<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Overview › Goals">
 </textarea>
 <div class="flex flex-wrap gap-1.5 empty:hidden">
 </div>
@@ -71,11 +73,11 @@
 </ul>
 </div>
 <div class="flex flex-wrap items-center gap-x-2 gap-y-1 data-[current=true]:outline-2 data-[current=true]:outline-offset-2 data-[current=true]:outline-[var(--color-primary)]" data-k="Overview › Non-goals" data-l="15-15">
-<h3 id="sec-3" class="text-[15.5px] leading-[1.35] font-semibold">Non-goals</h3>
-<button type="button" class="btn btn-xs  btn-ghost text-muted font-normal">Góp ý</button>
+<h3 id="sec-3" class="text-[18px] leading-[1.35] font-semibold">Non-goals</h3>
+<button type="button" class="btn btn-xs text-[13px]  btn-ghost text-muted font-normal">Góp ý</button>
 </div>
 <div class="grid gap-1.5" data-note="" hidden="">
-<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px]" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Overview › Non-goals">
+<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Overview › Non-goals">
 </textarea>
 <div class="flex flex-wrap gap-1.5 empty:hidden">
 </div>
@@ -87,24 +89,24 @@
 </ol>
 </div>
 </article>
-<article class="card card-border border-base-300 bg-base-100 px-[18px] py-4 max-[520px]:px-3 max-[520px]:py-3.5 grid gap-3 min-w-0 transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none [&amp;.attention]:border-[var(--color-warning)] [&amp;.attention]:[box-shadow:0_0_0_3px_color-mix(in_oklab,var(--color-warning)_22%,transparent)]">
+<article class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 [article+&amp;]:mt-[42px]">
 <div class="flex flex-wrap items-center gap-x-2 gap-y-1 data-[current=true]:outline-2 data-[current=true]:outline-offset-2 data-[current=true]:outline-[var(--color-primary)]" data-k="Design" data-l="20-20">
-<h2 id="sec-4" class="text-[18px] leading-[1.35] font-bold">Design</h2>
-<button type="button" class="btn btn-xs  btn-ghost text-muted font-normal">Góp ý</button>
+<h2 id="sec-4" class="text-[24px] leading-[1.3] font-bold">Design</h2>
+<button type="button" class="btn btn-xs text-[13px]  btn-ghost text-muted font-normal">Góp ý</button>
 </div>
 <div class="grid gap-1.5" data-note="" hidden="">
-<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px]" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Design">
+<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Design">
 </textarea>
 <div class="flex flex-wrap gap-1.5 empty:hidden">
 </div>
 </div>
 <div class="grid gap-1.5 min-w-0" data-k="Design" data-l="22-25">
-<div class="overflow-x-auto border border-base-300 rounded-box">
-<table class="table table-sm text-[13px] [&amp;_thead]:whitespace-normal [&amp;_th]:align-top [&amp;_td]:align-top">
+<div class="overflow-x-auto border border-base-300 rounded-[10px]">
+<table class="table text-[14.5px] [&amp;_thead]:whitespace-normal [&amp;_th]:align-top [&amp;_td]:align-top [&amp;_th]:px-3.5 [&amp;_td]:px-3.5 [&amp;_th]:py-2 [&amp;_td]:py-2 [&amp;_thead_tr]:bg-surf [&amp;_th]:text-strong">
 <thead>
-<tr data-k="Design" data-l="22-22" class="bg-base-200">
-<th class="text-base-content">Name</th>
-<th class="text-base-content">Role</th>
+<tr data-k="Design" data-l="22-22">
+<th>Name</th>
+<th>Role</th>
 </tr>
 </thead>
 <tbody>
@@ -120,36 +122,36 @@
 </table>
 </div>
 </div>
-<figure class="m-0 min-w-0 overflow-hidden border border-base-300 rounded-box block bg-base-200" data-k="Design" data-l="27-30">
-<figcaption class="flex items-center justify-between gap-2 min-h-7 py-0.5 pr-1 pl-2.5 border-b border-base-300 font-mono text-[11px] text-muted">
+<figure class="m-0 min-w-0 overflow-hidden bg-code border border-base-300 rounded-[10px] block" data-k="Design" data-l="27-30">
+<figcaption class="flex items-center justify-between gap-2 min-h-9 py-[5px] pr-1.5 pl-3.5 border-b border-base-300 text-[13px] leading-normal text-muted">
 <span class="min-w-0 wrap-anywhere">
 </span>
 <span class="flex items-center gap-1">
-<button type="button" class="btn btn-xs btn-soft btn-primary whitespace-nowrap">Copy</button>
+<button type="button" class="btn btn-xs text-[13px] btn-ghost text-primary whitespace-nowrap">Copy</button>
 </span>
 </figcaption>
-<div class="flex items-start overflow-x-auto">
-<pre class="m-0 py-2 font-mono text-[12.5px] leading-[19px] [tab-size:2] flex-[1_0_auto]">
+<div class="flex items-start overflow-x-auto max-h-[340px] overflow-auto">
+<pre class="m-0 py-2 font-mono text-[13px] leading-[20px] [tab-size:2] flex-[1_0_auto]">
 <code class="block">
-<span class="block min-h-[19px] px-2.5">
+<span class="block min-h-[20px] px-2.5">
 <span class="hljs-keyword">const</span> first = <span class="hljs-number">1</span>;</span>
-<span class="block min-h-[19px] px-2.5">
+<span class="block min-h-[20px] px-2.5">
 <span class="hljs-keyword">const</span> second = <span class="hljs-number">2</span>;</span>
 </code>
 </pre>
 </div>
 </figure>
-<figure class="m-0 min-w-0 overflow-hidden border border-base-300 rounded-box block bg-base-100" data-mmd="" data-k="Design" data-l="32-35">
+<figure class="m-0 min-w-0 overflow-hidden bg-code border border-base-300 rounded-[10px] block" data-mmd="" data-k="Design" data-l="32-35">
 <div class="p-2.5 overflow-x-auto [&amp;&gt;svg]:mx-auto [&amp;&gt;svg]:max-w-full [&amp;&gt;svg]:h-auto">
 <!--mermaid drawing-->
 </div>
 </figure>
 <div class="flex flex-wrap items-center gap-x-2 gap-y-1 data-[current=true]:outline-2 data-[current=true]:outline-offset-2 data-[current=true]:outline-[var(--color-primary)]" data-k="Design › Components" data-l="37-37">
-<h3 id="sec-5" class="text-[15.5px] leading-[1.35] font-semibold">Components</h3>
-<button type="button" class="btn btn-xs  btn-ghost text-muted font-normal">Góp ý</button>
+<h3 id="sec-5" class="text-[18px] leading-[1.35] font-semibold">Components</h3>
+<button type="button" class="btn btn-xs text-[13px]  btn-ghost text-muted font-normal">Góp ý</button>
 </div>
 <div class="grid gap-1.5" data-note="" hidden="">
-<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px]" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Design › Components">
+<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Design › Components">
 </textarea>
 <div class="flex flex-wrap gap-1.5 empty:hidden">
 </div>
@@ -158,14 +160,14 @@
 <p>A paragraph under the components heading.</p>
 </div>
 </article>
-<article class="card card-border border-base-300 bg-base-100 px-[18px] py-4 max-[520px]:px-3 max-[520px]:py-3.5 grid gap-3 min-w-0 transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none [&amp;.attention]:border-[var(--color-warning)] [&amp;.attention]:[box-shadow:0_0_0_3px_color-mix(in_oklab,var(--color-warning)_22%,transparent)]">
+<article class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 [article+&amp;]:mt-[42px]">
 <div class="flex flex-wrap items-center gap-x-2 gap-y-1 data-[current=true]:outline-2 data-[current=true]:outline-offset-2 data-[current=true]:outline-[var(--color-primary)]" data-k="Added" data-l="41-41">
-<h2 id="sec-6" class="text-[18px] leading-[1.35] font-bold">Added</h2>
+<h2 id="sec-6" class="text-[24px] leading-[1.3] font-bold">Added</h2>
 <span class="badge badge-xs badge-success badge-soft">Mới</span>
-<button type="button" class="btn btn-xs  btn-ghost text-muted font-normal">Góp ý</button>
+<button type="button" class="btn btn-xs text-[13px]  btn-ghost text-muted font-normal">Góp ý</button>
 </div>
 <div class="grid gap-1.5" data-note="" hidden="">
-<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px]" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Added">
+<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Added">
 </textarea>
 <div class="flex flex-wrap gap-1.5 empty:hidden">
 </div>
@@ -174,20 +176,20 @@
 <p>A brand new section.</p>
 </div>
 </article>
-<article class="card card-border border-base-300 bg-base-100 px-[18px] py-4 max-[520px]:px-3 max-[520px]:py-3.5 grid gap-3 min-w-0 transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none [&amp;.attention]:border-[var(--color-warning)] [&amp;.attention]:[box-shadow:0_0_0_3px_color-mix(in_oklab,var(--color-warning)_22%,transparent)]">
+<article class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 [article+&amp;]:mt-[42px]">
 <div class="flex flex-wrap items-center gap-x-2 gap-y-1 data-[current=true]:outline-2 data-[current=true]:outline-offset-2 data-[current=true]:outline-[var(--color-primary)]" data-k="Open" data-l="45-45">
-<h2 id="sec-7" class="text-[18px] leading-[1.35] font-bold">Open</h2>
+<h2 id="sec-7" class="text-[24px] leading-[1.3] font-bold">Open</h2>
 <span class="badge badge-xs badge-warning badge-soft">Đã sửa</span>
-<button type="button" class="btn btn-xs  btn-ghost text-muted font-normal">Xem chỗ đổi</button>
-<button type="button" class="btn btn-xs  btn-ghost text-muted font-normal">Góp ý</button>
+<button type="button" class="btn btn-xs text-[13px]  btn-ghost text-muted font-normal">Xem chỗ đổi</button>
+<button type="button" class="btn btn-xs text-[13px]  btn-ghost text-muted font-normal">Góp ý</button>
 </div>
 <div class="grid gap-1.5" data-note="" hidden="">
-<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px]" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Open">
+<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2" placeholder="Góp ý cho mục này…" aria-label="Góp ý: Open">
 </textarea>
 <div class="flex flex-wrap gap-1.5 empty:hidden">
 </div>
 </div>
-<div class="grid gap-1.5 border border-base-300 rounded-box bg-base-100 p-2 my-1.5 font-mono text-[12.5px] leading-normal whitespace-pre-wrap wrap-anywhere" data-diff="" hidden="">
+<div class="grid gap-1.5 border border-base-300 rounded-box bg-surf p-2 my-1.5 font-mono text-[13px] leading-[20px] whitespace-pre-wrap wrap-anywhere" data-diff="" hidden="">
 <span data-t="same">The first open question </span>
 <span class="line-through bg-del" data-t="del">stays</span>
 <span class="bg-add" data-t="add">was</span>
@@ -204,139 +206,142 @@ The second open question follows it.</span>
 <p>The second open question follows it.</p>
 </div>
 </article>
-<article class="card card-border border-base-300 bg-base-100 px-[18px] py-4 max-[520px]:px-3 max-[520px]:py-3.5 grid gap-3 min-w-0 transition-[border-color,box-shadow] duration-200 motion-reduce:transition-none [&amp;.attention]:border-[var(--color-warning)] [&amp;.attention]:[box-shadow:0_0_0_3px_color-mix(in_oklab,var(--color-warning)_22%,transparent)]" data-note="">
-<h2 class="text-[18px] leading-[1.35] font-bold">Góp ý chung</h2>
+</main>
+<aside class="flex flex-col gap-3 min-w-0 bg-surf border border-base-300 rounded-[14px] p-[18px] min-[1180px]:sticky min-[1180px]:top-[calc(var(--head)+32px)] min-[1180px]:max-h-[calc(100vh-var(--head)-64px)] min-[1180px]:overflow-y-auto" aria-label="Duyệt tài liệu">
+<div class="grid gap-2 min-w-0" data-note="">
+<h2 class="text-[16px] leading-[1.35] font-semibold">Góp ý chung</h2>
 <div class="grid gap-1.5" data-note="">
-<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px]" placeholder="Góp ý chung cho cả tài liệu…" aria-label="Góp ý: Chung">
+<textarea rows="2" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2" placeholder="Góp ý chung cho cả tài liệu…" aria-label="Góp ý: Chung">
 </textarea>
 <div class="flex flex-wrap gap-1.5 empty:hidden">
 </div>
 </div>
-</article>
-</main>
-
-<div hidden="" class="bg-hl text-inherit rounded-[2px] cursor-pointer data-[active=true]:bg-hl-active flex-1 min-w-0 text-[12.5px] font-semibold text-muted grid gap-1.5 border border-base-300 rounded-box bg-base-100 p-2 my-1.5 flex items-start gap-2 flex-1 min-w-0 text-[12.5px] text-muted wrap-anywhere btn btn-xs  btn-ghost text-muted font-normal relative m-0 grid justify-items-center gap-px block h-16 w-auto max-w-40 object-contain rounded-md border border-base-300 cursor-zoom-in font-mono text-[11px] text-muted btn btn-circle btn-xs absolute -top-1.5 -right-1.5 size-5 min-h-0 p-0">
 </div>
-<dialog class="modal">
-<div class="modal-box p-0 w-[min(1400px,calc(100vw-32px))] max-w-none h-[calc(100vh-48px)] max-h-none bg-base-200 border border-base-300 grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
-<div class="flex items-center gap-3 py-1.5 pr-1.5 pl-3.5 bg-base-100 border-b border-base-300">
-<span class="flex-1 min-w-0 font-mono text-[12px] wrap-anywhere">
-</span>
-<form method="dialog">
-<button class="btn btn-sm ">Đóng<kbd class="kbd kbd-xs">Esc</kbd>
-</button>
-</form>
-</div>
-<div class="grid min-h-0">
-</div>
-</div>
-<form method="dialog" class="modal-backdrop">
-<button>Đóng</button>
-</form>
-</dialog>
-<dialog class="modal">
-<div class="modal-box max-w-sm grid gap-3" tabindex="-1" autofocus="">
-<span class="text-[16px] font-semibold">
-</span>
-<div class="flex gap-2">
-<button type="button" class="btn btn-sm  btn-success">Duyệt<kbd class="kbd kbd-xs">D</kbd>
-</button>
-<button type="button" class="btn btn-sm btn-primary">Cần sửa<kbd class="kbd kbd-xs">S</kbd>
-</button>
-</div>
-<span class="text-[13px] text-muted">Duyệt: Claude áp dụng góp ý rồi đi tiếp. Cần sửa: Claude sửa rồi cho bạn xem lần 2.</span>
-</div>
-<form method="dialog" class="modal-backdrop">
-<button>Đóng</button>
-</form>
-</dialog>
-<aside class="toast toast-end z-10 items-end" aria-label="Duyệt tài liệu">
-<p class="alert alert-soft block max-w-[24rem] text-[13px] leading-normal px-2.5 py-1.5 shadow-lg empty:hidden" role="status">
+<div class="fixed z-20 top-[calc(var(--head)+12px)] right-[max(var(--gutter),calc(50vw-var(--page-w)/2+var(--gutter)))] flex flex-col items-end gap-2 min-[1180px]:contents min-[1180px]:[&amp;&gt;textarea]:w-full!">
+<p class="alert alert-soft block max-w-[min(24rem,calc(100vw-32px))] text-[15px] leading-normal px-3 py-2 shadow-lg empty:hidden" role="status">
 </p>
-<textarea id="out" class="textarea w-full min-h-0 resize-y text-[13px] leading-normal px-2.5 py-[5px] w-[min(26rem,calc(100vw-32px))] font-mono text-[12px] max-h-[40vh] bg-base-200" readonly="" hidden="" aria-label="Nội dung để dán vào Claude">
+<textarea id="out" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2 w-[min(26rem,calc(100vw-32px))]! font-mono text-[13px]! max-h-[40vh] bg-code shadow-lg" readonly="" hidden="" aria-label="Nội dung để dán vào Claude">
 </textarea>
-<div class="flex items-center gap-1.5 bg-base-100 border border-base-300 rounded-box py-1 pr-1 pl-3 shadow-lg">
-<span class="font-mono text-[12px] text-muted whitespace-nowrap">0 góp ý</span>
-<button type="button" class="btn btn-sm  btn-success">Duyệt<kbd class="kbd kbd-xs max-sm:hidden">⌘⇧ Enter</kbd>
+</div>
+<div class="grid gap-2 max-[1180px]:fixed max-[1180px]:inset-x-0 max-[1180px]:bottom-0 max-[1180px]:z-10 max-[1180px]:flex max-[1180px]:justify-end max-[1180px]:px-8 max-sm:px-4 max-[1180px]:py-3 max-[1180px]:bg-[var(--color-base-100)] max-[1180px]:border-t max-[1180px]:border-[var(--color-base-300)]">
+<span data-count="" class="self-center max-[1180px]:me-auto text-[15px] text-muted whitespace-nowrap">0 góp ý</span>
+<button type="button" class="btn btn-sm h-auto min-h-9 px-4 text-[15px] ">Gửi góp ý<kbd class="kbd kbd-xs max-sm:hidden">⌘ Enter</kbd>
 </button>
-<button type="button" class="btn btn-sm btn-primary">Gửi góp ý<kbd class="kbd kbd-xs max-sm:hidden">⌘ Enter</kbd>
+<button type="button" class="btn btn-sm h-auto min-h-9 px-4 text-[15px] btn-primary">Duyệt<kbd class="kbd kbd-xs max-sm:hidden">⌘⇧ Enter</kbd>
 </button>
 </div>
 </aside>
-<div class="absolute z-20 flex gap-1 whitespace-nowrap" data-adders="" hidden="">
-<button type="button" data-adder="passage" class="btn btn-xs btn-primary shadow-lg">Góp ý</button>
-<button type="button" data-adder="edit" class="btn btn-xs  shadow-lg">Sửa thành</button>
+</div>
+
+<div hidden="" class="bg-hl text-inherit rounded-[2px] cursor-pointer data-[active=true]:bg-hl-active flex-1 min-w-0 text-[15px] font-semibold text-muted grid gap-1.5 border border-base-300 rounded-box bg-surf p-2 my-1.5 flex items-start gap-2 flex-1 min-w-0 text-[15px] text-muted wrap-anywhere btn btn-xs text-[13px]  btn-ghost text-muted font-normal relative m-0 grid justify-items-center gap-px block h-16 w-auto max-w-40 object-contain rounded-md border border-base-300 cursor-zoom-in font-mono text-[13px] text-muted btn btn-circle btn-xs absolute -top-1.5 -right-1.5 size-5 min-h-0 p-0 font-mono text-[.86em] bg-code rounded px-[.3em] py-[.05em] wrap-anywhere grid gap-2 bg-surf border-l-[3px] border-base-300 rounded-r-lg px-4 py-2.5 table text-[14.5px] [&amp;_thead]:whitespace-normal [&amp;_th]:align-top [&amp;_td]:align-top [&amp;_th]:px-3.5 [&amp;_td]:px-3.5 [&amp;_th]:py-2 [&amp;_td]:py-2 [&amp;_thead_tr]:bg-surf [&amp;_th]:text-strong overflow-x-auto border border-base-300 rounded-[10px] textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2 btn btn-sm h-auto min-h-9 px-4 text-[15px]  btn btn-sm h-auto min-h-9 px-4 text-[15px] btn-primary btn btn-xs text-[13px] btn-ghost text-primary whitespace-nowrap">
 </div>
 <dialog class="modal">
-<div class="modal-box max-w-xl grid gap-3">
-<h2 class="text-[16px] font-semibold">Phím tắt</h2>
+<div class="modal-box bg-surf border border-base-300 p-0 w-[min(1400px,calc(100vw-32px))] max-w-none h-[calc(100vh-48px)] max-h-none grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+<div class="flex items-center gap-3 py-1.5 pr-1.5 pl-3.5 bg-surf border-b border-base-300">
+<span class="flex-1 min-w-0 font-mono text-[13px] wrap-anywhere">
+</span>
+<form method="dialog">
+<button class="btn btn-sm h-auto min-h-9 px-4 text-[15px] ">Đóng<kbd class="kbd kbd-xs">Esc</kbd>
+</button>
+</form>
+</div>
+<div class="grid min-h-0 bg-code">
+</div>
+</div>
+<form method="dialog" class="modal-backdrop">
+<button>Đóng</button>
+</form>
+</dialog>
+<dialog class="modal">
+<div class="modal-box bg-surf border border-base-300 max-w-sm grid gap-3" tabindex="-1" autofocus="">
+<span class="text-[18px] font-semibold text-strong">
+</span>
+<div class="flex gap-2">
+<button type="button" class="btn btn-sm h-auto min-h-9 px-4 text-[15px] btn-primary">Duyệt<kbd class="kbd kbd-xs">D</kbd>
+</button>
+<button type="button" class="btn btn-sm h-auto min-h-9 px-4 text-[15px] ">Cần sửa<kbd class="kbd kbd-xs">S</kbd>
+</button>
+</div>
+<span class="text-[15px] text-muted">Duyệt: Claude áp dụng góp ý rồi đi tiếp. Cần sửa: Claude sửa rồi cho bạn xem lần 2.</span>
+</div>
+<form method="dialog" class="modal-backdrop">
+<button>Đóng</button>
+</form>
+</dialog>
+<div class="absolute z-20 flex gap-1 whitespace-nowrap" data-adders="" hidden="">
+<button type="button" data-adder="passage" class="btn btn-xs text-[13px] btn-primary h-8 px-3 shadow-lg">Góp ý</button>
+<button type="button" data-adder="edit" class="btn btn-xs text-[13px]  h-8 px-3 shadow-lg">Sửa thành</button>
+</div>
+<dialog class="modal">
+<div class="modal-box bg-surf border border-base-300 max-w-xl grid gap-3">
+<h2 class="text-[18px] font-semibold">Phím tắt</h2>
 <div class="grid grid-cols-[auto_1fr] gap-x-3">
 <section class="col-span-2 grid grid-cols-subgrid gap-y-1.5 [&amp;:not(:first-child)]:mt-2">
-<h3 class="col-span-2 font-mono text-[11px] font-medium tracking-[.06em] uppercase text-muted">Điều hướng</h3>
+<h3 class="col-span-2 font-mono text-[13px] font-medium tracking-[.06em] uppercase text-muted">Điều hướng</h3>
 <dl class="m-0 col-span-2 grid grid-cols-subgrid items-center gap-y-1.5">
 <dt>
 <kbd class="kbd kbd-sm">J</kbd>
 </dt>
-<dd class="m-0">Tiêu đề kế</dd>
+<dd class="m-0 text-[15px]">Tiêu đề kế</dd>
 <dt>
 <kbd class="kbd kbd-sm">K</kbd>
 </dt>
-<dd class="m-0">Tiêu đề trước</dd>
+<dd class="m-0 text-[15px]">Tiêu đề trước</dd>
 <dt>
 <kbd class="kbd kbd-sm">1–9</kbd>
 </dt>
-<dd class="m-0">Mục ## thứ n</dd>
+<dd class="m-0 text-[15px]">Mục ## thứ n</dd>
 <dt>
 <kbd class="kbd kbd-sm">N</kbd>
 </dt>
-<dd class="m-0">Góp ý đã viết kế tiếp</dd>
+<dd class="m-0 text-[15px]">Góp ý đã viết kế tiếp</dd>
 </dl>
 </section>
 <section class="col-span-2 grid grid-cols-subgrid gap-y-1.5 [&amp;:not(:first-child)]:mt-2">
-<h3 class="col-span-2 font-mono text-[11px] font-medium tracking-[.06em] uppercase text-muted">Thao tác</h3>
+<h3 class="col-span-2 font-mono text-[13px] font-medium tracking-[.06em] uppercase text-muted">Thao tác</h3>
 <dl class="m-0 col-span-2 grid grid-cols-subgrid items-center gap-y-1.5">
 <dt>
 <kbd class="kbd kbd-sm">C</kbd>
 </dt>
-<dd class="m-0">Góp ý đoạn đang chọn, hoặc góp ý của mục đang chọn</dd>
+<dd class="m-0 text-[15px]">Góp ý đoạn đang chọn, hoặc góp ý của mục đang chọn</dd>
 <dt>
 <kbd class="kbd kbd-sm">E</kbd>
 </dt>
-<dd class="m-0">Sửa thành cho đoạn đang chọn</dd>
+<dd class="m-0 text-[15px]">Sửa thành cho đoạn đang chọn</dd>
 <dt>
 <kbd class="kbd kbd-sm">G</kbd>
 </dt>
-<dd class="m-0">Góp ý chung</dd>
+<dd class="m-0 text-[15px]">Góp ý chung</dd>
 <dt>
 <kbd class="kbd kbd-sm">⌘ Enter</kbd>
 </dt>
-<dd class="m-0">Gửi góp ý (có góp ý: chọn Duyệt / Cần sửa)</dd>
+<dd class="m-0 text-[15px]">Gửi góp ý (có góp ý: chọn Duyệt / Cần sửa)</dd>
 <dt>
 <kbd class="kbd kbd-sm">⌘⇧ Enter</kbd>
 </dt>
-<dd class="m-0">Duyệt (có góp ý: chọn Duyệt / Cần sửa)</dd>
+<dd class="m-0 text-[15px]">Duyệt (có góp ý: chọn Duyệt / Cần sửa)</dd>
 <dt>
 <kbd class="kbd kbd-sm">D / S</kbd>
 </dt>
-<dd class="m-0">Trong khung gửi: Duyệt / Cần sửa</dd>
+<dd class="m-0 text-[15px]">Trong khung gửi: Duyệt / Cần sửa</dd>
 </dl>
 </section>
 <section class="col-span-2 grid grid-cols-subgrid gap-y-1.5 [&amp;:not(:first-child)]:mt-2">
-<h3 class="col-span-2 font-mono text-[11px] font-medium tracking-[.06em] uppercase text-muted">Chung</h3>
+<h3 class="col-span-2 font-mono text-[13px] font-medium tracking-[.06em] uppercase text-muted">Chung</h3>
 <dl class="m-0 col-span-2 grid grid-cols-subgrid items-center gap-y-1.5">
 <dt>
 <kbd class="kbd kbd-sm">?</kbd>
 </dt>
-<dd class="m-0">Mở hoặc đóng bảng phím</dd>
+<dd class="m-0 text-[15px]">Mở hoặc đóng bảng phím</dd>
 <dt>
 <kbd class="kbd kbd-sm">Esc</kbd>
 </dt>
-<dd class="m-0">Rời ô đang gõ, hoặc bỏ chọn chữ</dd>
+<dd class="m-0 text-[15px]">Rời ô đang gõ, hoặc bỏ chọn chữ</dd>
 </dl>
 </section>
 </div>
 <form method="dialog" class="flex justify-end">
-<button class="btn btn-sm ">Đóng<kbd class="kbd kbd-xs">Esc</kbd>
+<button class="btn btn-sm h-auto min-h-9 px-4 text-[15px] ">Đóng<kbd class="kbd kbd-xs">Esc</kbd>
 </button>
 </form>
 </div>

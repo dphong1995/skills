@@ -14,7 +14,7 @@ after(async () => { await b.close(); });
 const status = () => b.status();
 const thumbs = (sel) => b.eval(`document.querySelectorAll(${JSON.stringify(sel + ' figure.relative img')}).length`);
 const pathsOf = (stdout) => [...stdout.matchAll(/^Image #(\d+): (.+)$/gm)].map((m) => ({ n: +m[1], path: m[2] }));
-const sendBtn = (re) => b.eval(`[...document.querySelectorAll('aside button')].find((x) => ${re}.test(x.textContent) && x.classList.contains('btn-primary')).click()`);
+const sendBtn = (re) => b.eval(`[...document.querySelectorAll('aside button')].find((x) => ${re}.test(x.textContent)).click()`);
 const sample = (path) => readFileSync(path).toString('base64');
 
 describe('images on the interview page', () => {
@@ -122,13 +122,13 @@ describe('images on the document page', () => {
     got.a2 = await b.eval(`send(${JSON.stringify(box('Chung'))}, 'paste', 'green')`);
     got.a3 = await b.eval(`send(${JSON.stringify(box('Design'))}, 'drop', 'blue')`);
     assert.deepEqual([got.a1, got.a2, got.a3].map((x) => x.value), ['[Image #1]', '[Image #2]', '[Image #3]']);
-    assert.equal(await b.eval(`document.querySelectorAll('main figure img[title^="Ảnh"]').length`), 3);
+    assert.equal(await b.eval(`document.querySelectorAll('[data-doc] figure img[title^="Ảnh"]').length`), 3);
   });
 
   it('restores them after a reload with the draft shape {n, h, img}', async () => {
     await b.goto(url, { ready: READY.review, doc: true });
-    const re = await b.eval(`({ vals: [...document.querySelectorAll('main textarea')].map((t) => t.value).filter(Boolean), th: document.querySelectorAll('main figure img[title^="Ảnh"]').length,
-      vis: [...document.querySelectorAll('main textarea')].filter((t) => t.value).every((t) => t.offsetParent), ls: localStorage.getItem('doc-draft:' + location.pathname) })`);
+    const re = await b.eval(`({ vals: [...document.querySelectorAll('[data-doc] textarea')].map((t) => t.value).filter(Boolean), th: document.querySelectorAll('[data-doc] figure img[title^="Ảnh"]').length,
+      vis: [...document.querySelectorAll('[data-doc] textarea')].filter((t) => t.value).every((t) => t.offsetParent), ls: localStorage.getItem('doc-draft:' + location.pathname) })`);
     assert.equal(re.vals.length, 3);
     assert.equal(re.th, 3);
     assert.equal(re.vis, true, 'boxes with text are open');

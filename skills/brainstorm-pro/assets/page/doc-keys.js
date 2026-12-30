@@ -1,4 +1,4 @@
-import { after, KEY_HINT, KEY_HINT_SHIFT } from './dom.js';
+import { after, focusNote, KEY_HINT, KEY_HINT_SHIFT } from './dom.js';
 import { say } from './fab.js';
 import { t } from './i18n.js';
 
@@ -13,7 +13,7 @@ export const docKeys = (sc, review) => {
   const focusBox = (n) => {
     n.box.hidden = false;
     sc.hold();
-    n.ta.focus();
+    focusNote(n.ta);
   };
   return [
     ...nav,

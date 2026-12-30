@@ -1,5 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { launch } from '../harness/browser.mjs';
 import { GUARDED } from '../harness/page-helpers.mjs';
 import { FIXTURES, outDir, render } from '../harness/serve.mjs';
@@ -52,6 +53,19 @@ describe('read-only document page', () => {
     assert.equal(await b.eval(GUARDED), false, 'no leave guard');
   });
 
+  it('marks the section being read', async () => {
+    await b.click('#qnav a:nth-of-type(3)');
+    await b.until(`document.querySelector('#qnav a:nth-of-type(3)').getAttribute('aria-current') === 'true'`);
+    assert.deepEqual(await b.eval(`[...document.querySelectorAll('#qnav a')].map((a) => a.getAttribute('aria-current'))`), [null, null, 'true', null]);
+    await b.eval(`scrollTo({ top: 0, behavior: 'instant' }); location.hash = ''`);
+    await b.until(`document.querySelector('#qnav a').getAttribute('aria-current') === 'true'`);
+  });
+
+  it('a read-only document has no review column', async () => {
+    const r = await b.eval(`({ aside: !!document.querySelector('aside'), right: innerWidth - document.querySelector('#main').getBoundingClientRect().right, nav: document.querySelector('#qnav').getBoundingClientRect().width })`);
+    assert.deepEqual(r, { aside: false, right: 32 + (await b.eval('innerWidth - document.documentElement.clientWidth')), nav: 210 });
+  });
+
   it('opens a file span and a Markdown file link in the viewer, and Esc closes it', async () => {
     await b.click('main a[title="Xem file"]');
     await b.until(`document.querySelector('dialog').open`);
@@ -74,5 +88,29 @@ describe('read-only document page', () => {
     })`);
     assert.deepEqual(r, { aside: false, boxes: 0, notes: 0, badge: false, hint: false, banner: false });
     assert.deepEqual(b.unexpectedErrors(), []);
+  });
+
+  const page = async (name, md) => {
+    writeFileSync(`${dir}/${name}.md`, md);
+    assert.equal(render(`${dir}/${name}.md`, `${dir}/${name}.html`, ['--open']).code, 0);
+    await b.goto(`file://${dir}/${name}.html`, { ready: `document.querySelectorAll('main > article').length >= 1`, doc: true });
+  };
+
+  it('a document without sections has no contents column', async () => {
+    await page('no-sections', '# Title\n\nJust a paragraph.\n');
+    assert.equal(await b.eval(`document.querySelector('#main').getBoundingClientRect().left`), 32);
+    assert.equal(await b.eval(`document.querySelector('#qnav').checkVisibility()`), false);
+  });
+
+  it('draws label lists as rows', async () => {
+    await page('labels', '# Title\n\n## Rows\n\n- **Goal:** ship the page\n- **A much longer label:** keep the text\n\n## Mixed\n\n- **Goal:** one\n- no label here\n');
+    const r = await b.eval(`(() => { const [rows, mixed] = document.querySelectorAll('main ul'); const left = (e) => Math.round(e.getBoundingClientRect().left);
+      return { labels: [...rows.children].map((li) => left(li.firstElementChild)), bodies: [...rows.children].map((li) => left(li.lastElementChild)),
+        text: [...rows.children].map((li) => li.textContent), mixed: [getComputedStyle(mixed).listStyleType, getComputedStyle(mixed.firstElementChild).display, mixed.querySelectorAll('li > span').length] }; })()`);
+    assert.equal(r.labels[0], r.labels[1]);
+    assert.equal(r.bodies[0], r.bodies[1]);
+    assert.ok(r.bodies[0] > r.labels[0] + 40, JSON.stringify(r));
+    assert.deepEqual(r.text, ['Goal: ship the page', 'A much longer label: keep the text']);
+    assert.deepEqual(r.mixed, ['disc', 'list-item', 0]);
   });
 });
