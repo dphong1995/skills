@@ -1,7 +1,8 @@
-import { btnCls, EDIT_TAG, el, HL_BOX, HL_QUOTE, HL_QUOTE_ROW, MARK, NOTE_BTN, focusNote } from './dom.js';
+import { btnCls, coarse, EDIT_TAG, el, HL_BOX, HL_QUOTE, HL_QUOTE_ROW, MARK, NOTE_BTN, focusNote } from './dom.js';
 import { short } from './strings.js';
 import { fit, main, say } from './fab.js';
 import { t } from './i18n.js';
+import { imageBusy } from './images.js';
 
 // `notes`, `noteBox` and `update` are the review page's note list, box maker and refresh. Installs the `note` and `editTo` buttons that appear by a selection.
 export const passages = ({ notes, noteBox, update }) => {
@@ -89,11 +90,13 @@ export const passages = ({ notes, noteBox, update }) => {
       while (at.nextElementSibling && at.nextElementSibling.matches('[data-hl]')) at = at.nextElementSibling;
       at.after(n.hl.box);
     }
-    // An empty comment goes away with its mark when it loses focus (not when the window does) or on Esc.
+    // An empty comment goes away with its mark when it loses focus (not when the window does, nor while an image is on its way to it) or on Esc.
+    const dropIfLeft = () => setTimeout(() => { if (document.hasFocus() && document.activeElement !== n.ta && !imageBusy(n.ta) && n.empty()) remove(); }, 0);
+    n.ta.addEventListener('imageidle', dropIfLeft);
     n.ta.addEventListener('focus', () => { for (const m of marks()) m.dataset.active = 'true'; });
     n.ta.addEventListener('blur', () => {
       for (const m of marks()) delete m.dataset.active;
-      setTimeout(() => { if (document.hasFocus() && document.activeElement !== n.ta && n.empty()) remove(); }, 0);
+      dropIfLeft();
     });
     n.ta.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && n.empty()) { ev.preventDefault(); remove(); } });
     const start = text ?? (kind === 'edit' ? n.hl.quote : '');
@@ -101,20 +104,23 @@ export const passages = ({ notes, noteBox, update }) => {
     return n;
   };
 
-  // Comments on the current selection: the new note, or null when nothing in it can take one.
-  const commentSelection = (kind = 'passage') => {
+  // The range the adder buttons were last placed for, kept on a touch screen: iOS may clear the selection on the tap.
+  let placed = null;
+  // Comments on the current selection (or on `fallback` when it has collapsed): the new note, or null when nothing in it can take one.
+  const commentSelection = (kind = 'passage', fallback = null) => {
     const sel = getSelection();
-    const r = sel.rangeCount ? sel.getRangeAt(0) : null;
+    const live = sel.rangeCount ? sel.getRangeAt(0) : null;
+    const r = fallback && (!live || live.collapsed) ? fallback : live;
     const n = r && (kind !== 'edit' || oneBlock(selectedTexts(r))) ? addComment(r, undefined, kind) : null;
     if (n) {
       adders.hidden = true;
       sel.removeAllRanges();
-    } else if (kind === 'edit' && r && !sel.isCollapsed) say('warn', t('editOneBlock'));
+    } else if (kind === 'edit' && r && !r.collapsed) say('warn', t('editOneBlock'));
     return n;
   };
   // The `note` and `editTo` buttons by a selection, in one box that is placed; mousedown keeps the selection.
   const adderBtn = (kind, label, primary) => el('button', { type: 'button', 'data-adder': kind, class: btnCls(primary, true) + ' h-8 px-3 shadow-lg', onmousedown: (e) => e.preventDefault(), onclick: () => {
-    const n = commentSelection(kind);
+    const n = commentSelection(kind, placed);
     if (n) focusNote(n.ta);
   } }, label);
   const editAdder = adderBtn('edit', t('editTo'), '');
@@ -139,11 +145,14 @@ export const passages = ({ notes, noteBox, update }) => {
     adders.hidden = !texts.length;
     editAdder.hidden = !oneBlock(texts);
     if (adders.hidden) return;
+    if (coarse()) placed = r.cloneRange();
     const rects = r.getClientRects();
     const b = rects.length ? rects[rects.length - 1] : r.getBoundingClientRect();
     const v = seen(texts[texts.length - 1].t);
+    // On a touch screen the system's selection menu and handles sit just under the selection.
+    const gap = coarse() ? 28 : 4;
     adders.style.left = scrollX + Math.max(8, Math.min(b.right + 4, v.right - adders.offsetWidth - 8)) + 'px';
-    adders.style.top = scrollY + Math.max(v.top, Math.min(b.bottom + 4, v.bottom - adders.offsetHeight - 4)) + 'px';
+    adders.style.top = scrollY + Math.max(v.top, Math.min(b.bottom + gap, v.bottom - adders.offsetHeight - 4)) + 'px';
   };
   const later = (ms) => { clearTimeout(placing); placing = setTimeout(place, ms); };
   // Timing as in Hypothesis: nothing while the mouse is down, 10 ms after mouseup, 100 ms after other selection changes (a change right after mouseup keeps 10 ms).
@@ -158,7 +167,8 @@ export const passages = ({ notes, noteBox, update }) => {
   document.addEventListener('dragend', () => { down = false; later(10); });
   // Ctrl+click on macOS reports button 0 but opens the context menu, which swallows mouseup.
   document.addEventListener('contextmenu', () => { down = false; });
-  document.addEventListener('selectionchange', () => { if (!down) later(performance.now() - upAt < 50 ? 10 : 100); });
+  // On a touch screen a cleared selection leaves the buttons a moment longer, so the tap that cleared it still lands on them.
+  document.addEventListener('selectionchange', () => { if (!down) later(coarse() && getSelection().isCollapsed ? 500 : performance.now() - upAt < 50 ? 10 : 100); });
   addEventListener('resize', () => later(100), { passive: true });
   main.addEventListener('click', (e) => {
     const m = e.target.closest('mark[data-c]');

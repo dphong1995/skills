@@ -2,8 +2,8 @@ import { $, after, btnCls, CALLOUT, el, focusNote, KEY_HINT, KEY_HINT_SHIFT, kbd
 import { plain } from './strings.js';
 import { decorate, loadMarked, markedParser } from './markdown.js';
 import { codeBlock, mermaidBlock } from './blocks.js';
-import { CARD, copyText, fit, main, notice, postText, say, sendMode, storage } from './fab.js';
-import { imageInput, images, imageStrip, imgLines } from './images.js';
+import { CARD, copyText, fit, holdPage, lockPage, main, notice, postText, roomFor, say, sendMode, storage } from './fab.js';
+import { imageInput, images, imageStrip, imgLines, whenUploaded } from './images.js';
 import { passages } from './passages.js';
 import { formatNote, noteData, previousRound } from './rounds.js';
 import { sendChooser } from './chooser.js';
@@ -56,8 +56,8 @@ export const docPage = (doc) => {
     const ta = el('textarea', { rows: '2', class: TEXTAREA, placeholder, 'aria-label': t('noteAria') + (key === 'Chung' ? t('generalKey') : key) });
     ta.addEventListener('input', () => { fit(ta); update(); });
     const strip = imageStrip([ta]);
-    if (!noImages) imageInput(ta, strip);
-    const n = { key, ta, strip, box: el('div', { class: 'grid gap-1.5', 'data-note': '' }, ta, strip), btn: null, empty: () => !ta.value.trim() };
+    const add = noImages ? null : imageInput(ta);
+    const n = { key, ta, strip, box: el('div', { class: 'grid gap-1.5', 'data-note': '' }, ta, add, strip), btn: null, empty: () => !ta.value.trim() };
     notes.push(n);
     return n;
   };
@@ -204,7 +204,8 @@ export const docPage = (doc) => {
     guardLeave();
     const approveBtn = el('button', { type: 'button', class: btnCls('primary'), onclick: () => submit('Approve') }, t(sendMode ? 'approve' : 'copyApprove'), kbd(KEY_HINT_SHIFT, 'kbd-xs max-sm:hidden'));
     const changeBtn = el('button', { type: 'button', class: btnCls(), onclick: () => submit('Revise') }, t(sendMode ? 'sendNotes' : 'copyNotes'), kbd(KEY_HINT, 'kbd-xs max-sm:hidden'));
-    const send = async (decision) => {
+    const send = (decision) => whenUploaded(() => post(decision));
+    const post = async (decision) => {
       if (approveBtn.disabled) return;
       const list = filled();
       const data = list.map((n) => noteData(n, general));
@@ -212,13 +213,20 @@ export const docPage = (doc) => {
         ...imgLines(list.map((n) => n.ta.value).join('\n'))].join('\n');
       if (sendMode) {
         approveBtn.disabled = changeBtn.disabled = true;
+        const generalBox = general.box.parentElement;
+        // No upload may start while the answer is on its way.
+        holdPage(true, generalBox);
         try {
           await postText(text, data);
           store.set(null);
           say('ok', (decision === 'Approve' ? t('sentApprove') : t('sentNotes', data.length)) + t('closeTabOk'));
+          lockPage(generalBox);
           closeTab();
           return;
-        } catch (e) { approveBtn.disabled = changeBtn.disabled = false; }
+        } catch (e) {
+          approveBtn.disabled = changeBtn.disabled = false;
+          holdPage(false, generalBox);
+        }
       }
       const copied = await copyText(text);
       say(copied && !sendMode ? 'ok' : 'warn', (sendMode ? t('sendFailedPrefix') : '')
@@ -227,9 +235,7 @@ export const docPage = (doc) => {
     const submit = sendChooser({ count: () => filled().length, send, busy: () => approveBtn.disabled });
     // Below 1180 px the count and the buttons are a bar fixed at the bottom of the window; the page's scroll padding keeps a focused note box above it.
     const bar = el('div', { class: 'grid gap-2 max-[1180px]:fixed max-[1180px]:inset-x-0 max-[1180px]:bottom-0 max-[1180px]:z-10 max-[1180px]:flex max-[1180px]:justify-end max-[1180px]:px-8 max-sm:px-4 max-[1180px]:py-3 max-[1180px]:bg-[var(--color-base-100)] max-[1180px]:border-t max-[1180px]:border-[var(--color-base-300)]' }, count, changeBtn, approveBtn);
-    new ResizeObserver(() => {
-      document.documentElement.style.scrollPaddingBottom = getComputedStyle(bar).position === 'fixed' ? bar.offsetHeight + 12 + 'px' : '';
-    }).observe(bar);
+    roomFor(bar);
     // In the three-column layout the message and the copy box are part of the panel, so they cover nothing.
     notice.classList.add('min-[1180px]:contents', 'min-[1180px]:[&>textarea]:w-full!');
     // Placed after #main (docLayout), so the general note sorts after every other note.

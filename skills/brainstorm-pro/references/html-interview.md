@@ -26,6 +26,8 @@ round. A page counts as one round toward the round cap (except what `design-flow
 
 ## Asking a round
 
+With Remote Control connected (exit 5) or the user on their phone, read `phone.md` first: it replaces the foreground call below and how the user gets the page.
+
 Ask a question in the turn it comes up. If a result it depends on is still running (a background
 job, a long scan), ask now with what you have and mark partial numbers as partial; if the full
 result changes the picture, ask again in a later round under a new id. A turn never ends by
@@ -217,9 +219,10 @@ The answers arrive one of two ways:
 - **A message from the user** (pasted from Copy, or their own words): stop the round's serve command
   with `TaskStop` if it is still running in the background.
 
-A serve command that exits with another code (1: could not serve; 3: no answer after 8 hours) →
+A serve command that exits with code 1 (could not serve) or 3 (no answer after 8 hours) →
 `open` the `round-NN.html` file and say in one chat line that the answers come back by Copy and
-paste. Exit code 4 (no browser could be opened) → the Fallback below.
+paste. Exit code 4 (no browser could be opened) → the Fallback below. Exit code 5 (Remote Control is
+connected) or 6 (no phone link) → `phone.md`.
 
 The text has one block per question, separated by a blank line:
 
@@ -248,7 +251,9 @@ into the spec (or cook's `design.md`) as usual. When the questions came from a p
 
 ## Fallback
 
-No browser to open (a remote session; the serve command exits 4 with "Could not open a browser") →
-ask in chat instead, one round per message, with the
+No browser to open (the serve command exits 4 with "Could not open a browser"), or no phone link
+(exit 6, `phone.md`) → ask in chat instead, one round per message, with the
 same fields in Markdown: title, why, context, options with means / example / pros / cons / effort,
 recommendation, and always a last option "Other (type your own)" for the user's own answer.
+
+Remote Control exits 5, not 4 (`phone.md`).

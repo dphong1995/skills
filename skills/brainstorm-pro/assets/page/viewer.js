@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 
 // Elements built when the user acts take their classes from here, so Tailwind compiles them at load (@source inline alone still rebuilds on first use).
 document.body.append(el('div', { hidden: true, class: [MARK, EDIT_TAG, HL_BOX, HL_QUOTE_ROW, HL_QUOTE, NOTE_BTN, THUMB, THUMB_IMG, THUMB_NUM, THUMB_DEL,
-  CODE, QUOTE, TABLE, TABLE_WRAP, TEXTAREA, btnCls(), btnCls('primary'), btnCls('file', true)].join(' ') }));
+  CODE, QUOTE, TABLE, TABLE_WRAP, TEXTAREA, btnCls(), btnCls('primary'), btnCls('file', true), 'justify-self-start'].join(' ') }));
 
 // One modal shows a whole file, an image or a mockup at full size; Esc, the backdrop or Close closes it.
 const viewerTitle = el('span', { class: 'flex-1 min-w-0 font-mono text-[13px] wrap-anywhere' });

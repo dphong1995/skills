@@ -21,13 +21,43 @@ export const out = el('textarea', { id: 'out', class: TEXTAREA + ' w-[min(26rem,
 out.addEventListener('copy', () => setTimeout(() => { out.hidden = true; }));
 // The message and the copy box, one under the other below the header on the right, at the page padding (which grows past --page-w).
 export const notice = el('div', { class: 'fixed z-20 top-[calc(var(--head)+12px)] right-[max(var(--gutter),calc(50vw-var(--page-w)/2+var(--gutter)))] flex flex-col items-end gap-2' }, fabMsg, out);
+// A kept message survives a plain clear (typing, a refresh); another message replaces it. After lockPage nothing changes it.
+let keptMsg = false;
+let pageSent = false;
 export const say = (kind, ...parts) => {
-  if (!kind && !parts.length && !fabMsg.dataset.kind && !fabMsg.firstChild) return;
+  if (pageSent) return;
+  const clearing = !kind && !parts.some(Boolean);
+  if (clearing && (keptMsg || (!fabMsg.dataset.kind && !fabMsg.firstChild))) return;
+  keptMsg = false;
   fabMsg.dataset.kind = kind || '';
   fabMsg.classList.toggle('alert-success', kind === 'ok');
   fabMsg.classList.toggle('alert-warning', kind === 'warn');
   fabMsg.replaceChildren(...parts);
 };
+export const sayKept = (kind, text) => {
+  say(kind, text);
+  keptMsg = true;
+};
+export const dropKept = () => {
+  if (!keptMsg) return;
+  keptMsg = false;
+  say('');
+};
+// The content and `others` take no input (`on`), or take it again.
+export const holdPage = (on, ...others) => { for (const node of [main, ...others]) node.inert = on; };
+// The answer is sent and the tab is still open: the content and `others` take no input, every action button is off and the message stays.
+export const lockPage = (...others) => {
+  pageSent = true;
+  holdPage(true, ...others);
+  for (const b of document.querySelectorAll('aside button, [data-adders] button')) b.disabled = true;
+};
+export const isLocked = () => pageSent;
+// While `bar` is fixed at the bottom of the window, a box scrolled into view stays above it; `pad` also ends the page with room for it.
+export const roomFor = (bar, pad) => new ResizeObserver(() => {
+  const room = getComputedStyle(bar).position === 'fixed' ? bar.offsetHeight + 12 + 'px' : '';
+  document.documentElement.style.scrollPaddingBottom = room;
+  if (pad) document.body.style.paddingBottom = room;
+}).observe(bar);
 // A message that clears itself after `ms`, unless something else has replaced it.
 export const sayFor = (kind, text, ms) => {
   say(kind, text);

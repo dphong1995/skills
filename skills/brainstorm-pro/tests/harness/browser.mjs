@@ -34,7 +34,8 @@ addEventListener('keydown', (e) => {
 const MODS = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 const NAMED = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 
-export async function launch({ dark = false, width = 1400, height = 1000 } = {}) {
+// `touch` emulates a phone: a coarse pointer and mobile metrics.
+export async function launch({ dark = false, width = 1400, height = 1000, touch = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'bp-chrome-'));
   const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--no-first-run',
     '--no-default-browser-check', `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' });
@@ -75,7 +76,8 @@ export async function launch({ dark = false, width = 1400, height = 1000 } = {})
   await send('Page.enable');
   await send('Log.enable');
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: touch });
+  if (touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: TW_HOOK });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: KEY_HOOK });

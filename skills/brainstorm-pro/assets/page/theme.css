@@ -61,3 +61,9 @@
 .hljs-variable, .hljs-symbol, .hljs-meta { color: var(--kw); }
 .hljs-addition { background: var(--add); }
 .hljs-deletion { background: var(--del); }
+/* A finger needs 44 px. A thumbnail's remove button keeps its small circle: a transparent border makes up the rest. */
+@media (pointer: coarse) {
+  .btn, #qnav a { min-height: 44px; }
+  #qnav a { display: inline-flex; align-items: center; }
+  figure > .btn-circle { min-width: 44px; top: -16px; right: -16px; border: 10px solid transparent; background-clip: padding-box; box-shadow: none; }
+}

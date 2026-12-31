@@ -81,6 +81,47 @@ thường, chứa `viet` hoặc bằng `vi` → `vi`; còn lại, hoặc không 
 ngôn ngữ. Câu trả lời gửi ngược từ trang luôn dùng nhãn tiếng Anh (`Pick:`, `Note:`, `Decision: Approve`, ...)
 dù trang hiển thị tiếng gì.
 
+## Dùng trang từ iPhone
+
+Khi Remote Control đang kết nối, Claude gửi vào chat một link mở được trang phỏng vấn, trang duyệt hoặc tài liệu chỉ
+đọc trên iPhone, kèm link cho Mac. Bạn trả lời, bấm Gửi và Claude chạy tiếp. Trong lúc trang chờ, `tailscale serve`
+đưa nó vào mạng Tailscale riêng của bạn; không dùng `tailscale funnel`, nên trang không mở ra internet.
+
+### Cài đặt
+
+`install.sh` không cài Tailscale, bạn tự làm một lần:
+
+1. Mac: cài Tailscale bản **Standalone** (tải từ trang của Tailscale) rồi đăng nhập.
+2. iPhone: cài app Tailscale, đăng nhập **cùng tài khoản** và bật VPN.
+3. Trong trang admin của Tailscale, mục DNS: bật **MagicDNS** và **HTTPS Certificates**.
+4. Cài bản skill mới: `bash install.sh --only skills`.
+
+### Chọn chế độ
+
+- Mặc định: Remote Control đang kết nối thì dùng link cho điện thoại, không thì mở trên Mac như thường.
+- Nhắn "mở trang" hoặc "đang ở Mac" để mở trên Mac; nhắn "đang dùng điện thoại" để nhận link. Lựa chọn giữ đến hết
+  phiên hoặc đến khi bạn nói khác. Trang đang chờ được phục vụ lại theo chế độ mới.
+
+### Giới hạn
+
+- iPhone chỉ chạy một VPN một lúc: đang bật VPN công ty thì link không mở được.
+- Gói Personal của Tailscale chỉ cho mục đích phi thương mại; dùng cho việc công ty thì xem lại điều khoản.
+- Chứng chỉ HTTPS làm tên máy Mac (kèm tên tailnet) nằm trong sổ chứng chỉ công khai.
+- Mac phải thức: Mac ngủ thì phiên Claude và trang đều dừng.
+- Thiết bị khác trong cùng tailnet cũng tới được cổng này; lớp bảo vệ còn lại là mã ngẫu nhiên trong link.
+
+### Khi link không mở
+
+- Trên iPhone: bật VPN Tailscale, tắt VPN khác, kiểm tra Mac còn thức. Vẫn không được thì nhắn để Claude hỏi trong chat.
+- Claude báo không tạo được link và hỏi trong chat: dòng lý do nói thiếu gì (chưa cài, chưa đăng nhập, chưa bật
+  MagicDNS hoặc HTTPS Certificates). Sửa xong, trang kế tiếp tự thử lại. Link đầu tiên trên máy phải xin chứng chỉ,
+  có thể mất đến 45 giây.
+- `tailscale serve` còn sót (ví dụ script bị `SIGKILL`) hoặc báo lỗi vì cấu hình cũ: chạy `tailscale serve reset`.
+  **Lệnh này xoá mọi cấu hình serve trên máy**, kể cả những cái bạn tự đặt cho việc khác. Không có lệnh `tailscale`
+  trong `PATH` thì dùng `TAILSCALE_BE_CLI=1 /Applications/Tailscale.app/Contents/MacOS/Tailscale serve reset`.
+  Nên chạy ngay: cấu hình còn sót sẽ đưa bất kỳ chương trình nào trên máy sau này dùng lại đúng cổng đó vào mạng
+  Tailscale của bạn.
+
 ## Quy tắc luôn bật trong `~/.claude/CLAUDE.md`
 
 Mỗi file `claude-md/<tên>.md` là một khối quy tắc mà `install.sh` giữ trong `~/.claude/CLAUDE.md`
@@ -93,7 +134,8 @@ code về. Sửa quy tắc trong repo (`claude-md/`) chứ không sửa trong CL
 
 - `web-pages.md` (mục `skills`): câu hỏi cho người dùng đi trang phỏng vấn HTML; file Markdown đưa người dùng đọc
   hoặc duyệt (spec, thiết kế của cook, plan, draft ticket, báo cáo) mở bằng trang web dựng từ file
-  md (`render-interview.mjs <file.md> … --serve | --open`).
+  md (`render-interview.mjs <file.md> … --serve | --open`). Khi Remote Control đang kết nối, bạn đang dùng điện thoại hoặc
+  không tạo được link thì làm theo `references/phone.md` (xem "Dùng trang từ iPhone").
 - `worktrees.md` (mục `skills`): mỗi nhánh mới (ticket, feature, bug fix) ở mọi repo được tạo trong
   worktree `.worktrees/<ticket>` bằng `git worktree add`, cắt từ nhánh chính trên remote; chưa ignore
   thì ghi `.git/info/exclude` và commit dòng `.gitignore` trong worktree; deps theo CLAUDE.md của repo,

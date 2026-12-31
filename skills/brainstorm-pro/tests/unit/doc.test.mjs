@@ -50,6 +50,7 @@ describe('reviewRound', () => {
     const second = reviewRound(out, src, v2);
     assert.deepEqual(second.changes, { round: 2, changed: ['Edit'], added: ['Add'], removed: ['Drop'], notes: [], diffs: { Edit: [{ t: 'del', s: 'old' }, { t: 'add', s: 'new' }] } });
     second.save();
+    second.saveNotes([]);
     assert.equal(reviewRound(out, src, v2).changes.round, 3);
   });
   it('gives round 2 the saved notes and a word diff of each changed section only', () => {
@@ -67,6 +68,7 @@ describe('reviewRound', () => {
     assert.deepEqual(second.changes.diffs.Edit, [{ t: 'del', s: 'old' }, { t: 'add', s: 'new' }]);
     second.save();
     assert.equal(JSON.parse(readFileSync(f, 'utf8'))[resolve(s)].notes, undefined, 'round 2 starts without notes');
+    second.saveNotes([]);
     assert.deepEqual(reviewRound(o, s, v2).changes.notes, []);
   });
   it('round 2 reads legacy Chung and dòng state', () => {
@@ -89,9 +91,43 @@ describe('reviewRound', () => {
     assert.deepEqual(all[resolve(d, 'a.md')], { round: 1, md: v1, notes: [{ kind: 'general', key: 'General', text: 'x' }] });
     assert.equal(all[resolve(d, 'other.md')].round, 1);
   });
+  it('keeps the round when an unanswered document is served again', () => {
+    const d = outDir('unit-doc-again');
+    const o = join(d, 'review.html'), f = join(d, '.review-state.json'), s = join(d, 'doc.md');
+    const notes = [{ kind: 'general', key: 'General', text: 'n' }];
+    const first = reviewRound(o, s, v1);
+    first.save();
+    first.saveNotes(notes);
+    const second = reviewRound(o, s, v2);
+    second.save();
+    const again = reviewRound(o, s, v2);
+    again.save();
+    assert.equal(again.changes.round, 2);
+    assert.deepEqual(again.changes, second.changes);
+    assert.deepEqual(again.changes.notes, notes);
+    assert.deepEqual(again.changes.changed, ['Edit']);
+    again.saveNotes([]);
+    assert.equal(reviewRound(o, s, v2).changes.round, 3, 'an answer ends the round');
+    assert.equal(JSON.parse(readFileSync(f, 'utf8'))[resolve(s)].base.round, 1);
+    assert.equal(reviewRound(o, s, v1).changes.round, 3);
+  });
+  it('starts a new round when the unanswered document changed', () => {
+    const d = outDir('unit-doc-changed');
+    const o = join(d, 'review.html'), s = join(d, 'doc.md');
+    reviewRound(o, s, v1).save();
+    assert.equal(reviewRound(o, s, v1).changes.round, 1, 'round 1 served again');
+    assert.equal(reviewRound(o, s, v2).changes.round, 2);
+  });
+  it('loads a state written without base', () => {
+    const d = outDir('unit-doc-nobase');
+    const o = join(d, 'review.html'), s = join(d, 'doc.md');
+    writeFileSync(join(d, '.review-state.json'), JSON.stringify({ [resolve(s)]: { round: 2, md: v1 } }));
+    assert.equal(reviewRound(o, s, v1).changes.round, 3);
+    assert.equal(reviewRound(o, s, v2).changes.round, 3);
+  });
   it('keeps a state per source', () => {
     reviewRound(out, join(dir, 'other.md'), v1).save();
-    assert.equal(reviewRound(out, join(dir, 'other.md'), v1).changes.round, 2);
+    assert.equal(reviewRound(out, join(dir, 'other.md'), v2).changes.round, 2);
     assert.equal(Object.keys(JSON.parse(readFileSync(state, 'utf8'))).length, 2);
   });
   it('starts again from a state file it cannot read', () => {

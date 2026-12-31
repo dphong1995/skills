@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { launch } from '../harness/browser.mjs';
+import { outDir, serve } from '../harness/serve.mjs';
+import { writeRound } from '../fixtures/round.mjs';
 
 const skill = new URL('../../', import.meta.url).pathname;
 const fixture = skill + 'tests/fixtures/prototype.html';
@@ -78,6 +80,31 @@ describe('prototype harness', () => {
     await mounted('Editorial');
     assert.deepEqual(await active(), ['true']);
     server.close();
+  });
+
+  // The served route sandboxes a prototype into an opaque origin: the picker, keys and replay must not need one.
+  it('harness works as the serve script serves it, sandboxed away from the page', async () => {
+    const dir = outDir('prototype-served');
+    const s = serve(writeRound(dir, (x) => { x.questions[0].prototype = harnessFile; }), dir + '/page.html');
+    try {
+      const url = await s.url;
+      await open(url + 'proto/q01');
+      await mounted('Variant 1');
+      assert.equal(await b.eval('window.origin'), 'null');
+      assert.equal(await b.eval(`fetch(${JSON.stringify(url)}).then(() => 'read', () => 'refused')`), 'refused');
+      b.errors.length = 0;
+      await b.press('2');
+      await mounted('Variant 2');
+      await b.press('ArrowRight');
+      await mounted('Variant 3');
+      await b.click('.proto-picker-item');
+      await mounted('Variant 1');
+      await b.eval(`document.querySelector('#stage [data-variant]').setAttribute('data-marker', '1')`);
+      await b.press('r');
+      await b.until(`!document.querySelector('#stage [data-variant]')?.hasAttribute('data-marker') && !!document.querySelector('#stage [data-variant]')`, { what: 're-mount' });
+      assert.deepEqual(await active(), ['true']);
+      assert.deepEqual(b.unexpectedErrors(), []);
+    } finally { s.kill(); }
   });
 
   it('harness ships the verbatim picker', () => {

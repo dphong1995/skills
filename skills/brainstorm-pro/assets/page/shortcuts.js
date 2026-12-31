@@ -1,5 +1,6 @@
 import { $, closeForm, el, kbd, modal } from './dom.js';
 import { isTyping, keyName, step } from './keys.js';
+import { isLocked } from './fab.js';
 import { t } from './i18n.js';
 
 // The one keyboard engine of every mode. `targets()` are the items J/K walk, in page order; `level1()` those the digits pick; `owner(node)` the target a node belongs to.
@@ -126,6 +127,8 @@ export const shortcuts = ({ targets, level1 = targets, owner, keys, helpSlot }) 
     if (open && !(open === help && k === '?')) return;
     if (isTyping(document.activeElement) && !x.typing) return;
     e.preventDefault();
+    // A sent page takes no more answers; its keys stay consumed.
+    if (isLocked() && x.group === t('groupAct')) return;
     if (!started && !x.typing && k !== '?') { started = true; setCurrent(topTarget()); }
     x.run(k);
   });

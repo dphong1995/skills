@@ -2,7 +2,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FIXTURES, outDir, parseAnswers, render, serve } from '../harness/serve.mjs';
+import { FIXTURES, outDir, parseAnswers, render, serve, USAGE } from '../harness/serve.mjs';
 import { writeRound } from '../fixtures/round.mjs';
 
 const dir = outDir('server');
@@ -33,6 +33,31 @@ describe('the served interview page', () => {
     assert.equal((await fetch(origin + base + 'nope')).status, 404);
     assert.equal((await fetch(origin + '/' + 'a'.repeat(32) + '/')).status, 404, 'a wrong token');
     assert.equal((await post('nope', 'application/json', '{}')).status, 404);
+  });
+
+  it('serves a prototype by question id', async () => {
+    const d = caseDir('proto');
+    let id;
+    const file = writeRound(d, (x) => { const q = x.questions.find((y) => y.prototype); id = q.id = q.id + ' é'; });
+    const p = serve(file, d + '/page.html');
+    try {
+      const url = new URL(await p.url);
+      const r = await fetch(url.href + 'proto/' + encodeURIComponent(id));
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('content-type'), 'text/html; charset=utf-8');
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.equal(await r.text(), readFileSync(FIXTURES + '/prototype.html', 'utf8'));
+      // An opaque origin: the prototype cannot read the token page or post answers.
+      assert.equal(r.headers.get('content-security-policy'), 'sandbox allow-scripts allow-forms allow-modals');
+      // The served page only says which questions have one; the written file keeps the HTML for its blob button.
+      const served = await (await fetch(url.href)).text();
+      assert.ok(served.includes('"protos":' + JSON.stringify({ [id]: true })));
+      assert.equal(served.includes('proto-picker-highlight'), false);
+      assert.ok(readFileSync(d + '/page.html', 'utf8').includes('proto-picker-highlight'));
+      for (const bad of ['nope', 'constructor', '%E0%A4%A', '']) assert.equal((await fetch(url.href + 'proto/' + bad)).status, 404, bad);
+      assert.ok((await (await fetch(url.href)).text()).includes(JSON.stringify(url.pathname + 'proto/')));
+      assert.equal(readFileSync(d + '/page.html', 'utf8').includes(url.pathname + 'proto/'), false);
+    } finally { p.kill(); }
   });
 
   it('saves an upload beside the page and serves it back', async () => {
@@ -152,8 +177,6 @@ describe('the served document page', () => {
 });
 
 describe('render-interview.mjs on bad input', () => {
-  const USAGE = 'Usage: node render-interview.mjs <round.json | document.md> <out.html> [--serve | --open] [--lang vi|en]';
-
   it('prints the usage and exits 1 without a source, an output or with both --serve and --open', () => {
     const d = caseDir('usage');
     for (const [src, out, args] of [[null, null, []], [FIXTURES + '/doc.md', null, []], [FIXTURES + '/doc.md', d + '/x.html', ['--serve', '--open']]]) {

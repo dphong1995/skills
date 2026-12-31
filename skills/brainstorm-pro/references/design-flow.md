@@ -135,6 +135,7 @@ Anchor findings to the design and cite them in the Phase 3 approaches. Prefer th
 **REQUIRED:** run the interview through `~/.claude/skills/brainstorm-pro/references/html-interview.md` — a local HTML page per
 round opened in the browser, a full card per question, the answers sent back from the page (or pasted into chat).
 The scope-fixing question (Q0) and the Phase 3 approach pick are asked the same way.
+With Remote Control connected (exit 5) or the user on their phone, follow `~/.claude/skills/brainstorm-pro/references/phone.md`.
 
 **Rules:**
 - ONE round per page — one question, or up to 4 independent ones (no answer can change another's options or relevance). Open it, wait for the answers, then open the next. A question that depends on an answer waits for the next round
@@ -314,6 +315,8 @@ node ~/.claude/skills/brainstorm-pro/assets/render-interview.mjs <document path>
   task's notification. A reply in chat counts the same (stop the serve command).
 - No browser (exit 4) → as `html-doc.md` says: give the document path and a short summary in chat,
   ask the user to approve it or say what to change, and wait for the reply.
+- Remote Control connected (exit 5), the user on their phone, or no phone link (exit 6) →
+  `~/.claude/skills/brainstorm-pro/references/phone.md`.
 
 ### What does NOT satisfy this gate
 

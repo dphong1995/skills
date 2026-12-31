@@ -4,8 +4,8 @@ import { inline } from './text.js';
 import { mdBox } from './markdown.js';
 import { block } from './context.js';
 import { keyOf, optionGrid } from './option-grid.js';
-import { copyText, fit, INTERVIEW_CARD, main, notice, postText, say, sayFor, sendMode, storage } from './fab.js';
-import { imageInput, images, imageStrip, imgLines } from './images.js';
+import { copyText, fit, holdPage, INTERVIEW_CARD, lockPage, main, notice, postText, roomFor, say, sayFor, sendMode, storage } from './fab.js';
+import { cancelWaiting, imageBusy, imageInput, images, imageStrip, imgLines, uploadsRunning, whenUploaded } from './images.js';
 import { shortcuts } from './shortcuts.js';
 import { interviewKeys } from './interview-keys.js';
 import { closeTab, guardLeave } from './leave.js';
@@ -28,6 +28,14 @@ export const interviewPage = () => {
   const navLinks = Q.map((q) => el('a', { href: '#card-' + q.id, class: 'btn btn-xs btn-primary btn-outline px-1.5 font-mono font-medium' }));
   $('#qnav').append(...navLinks);
 
+  // A served page links to the prototype's own address (a phone does not open a blob URL reliably); a file page opens a blob.
+  const protoControl = (q) => {
+    if (D.proto) return el('a', { href: D.proto + encodeURIComponent(q.id), target: '_blank', rel: 'noopener', class: btnCls(), text: t('openPrototype') });
+    let url;
+    return el('button', { type: 'button', class: btnCls(), text: t('openPrototype'),
+      onclick: () => { url ||= URL.createObjectURL(new Blob([D.protos[q.id]], { type: 'text/html' })); window.open(url, '_blank', 'noopener'); } });
+  };
+
   // One section per question: what to read first, the answer last. Its DOM is the answer state.
   const questionCard = (q) => {
     const multi = !!q.multi;
@@ -41,8 +49,8 @@ export const interviewPage = () => {
     otherBox.addEventListener('input', () => fit(otherBox));
     note.addEventListener('input', () => fit(note));
     const strip = imageStrip([otherBox, note]);
-    imageInput(otherBox, strip);
-    imageInput(note, strip);
+    const otherAdd = imageInput(otherBox);
+    const noteAdd = imageInput(note);
 
     // Picking an option, by a click on its card or by its key: a radio is checked, a checkbox toggles.
     const choose = (id) => {
@@ -77,7 +85,6 @@ export const interviewPage = () => {
 
     const recI = own.findIndex((o) => o.id === recId);
     const hasUndo = q.reversible != null;
-    let protoUrl;
     // The line "easy / hard to change later", with the reason when the round gives one; hard is bold in the warning color.
     const undoLine = () => {
       const lead = el(q.reversible ? 'span' : 'strong', { class: q.reversible ? null : 'text-warning', text: t(q.reversible ? 'easyUndo' : 'hardUndo') + (q.reversibleWhy ? ': ' : '') });
@@ -96,8 +103,7 @@ export const interviewPage = () => {
       hasUndo ? undoLine() : null,
       q.context && q.context.length ? el('div', { 'data-context': true, class: 'grid gap-5 min-w-0' }, q.context.map(block)) : null,
       D.protos && D.protos[q.id] ? el('div', { class: 'flex flex-wrap items-center gap-3' },
-        el('button', { type: 'button', class: btnCls(), text: t('openPrototype'),
-          onclick: () => { protoUrl ||= URL.createObjectURL(new Blob([D.protos[q.id]], { type: 'text/html' })); window.open(protoUrl, '_blank', 'noopener'); } }),
+        protoControl(q),
         el('span', { class: 'text-[15px] text-muted', text: t('prototypeHint', own.length) })) : null,
       q.recommendation ? el('div', { 'data-rec-why': true, class: 'min-w-0' },
         mdBox(q.recommendation.why, el('strong', { class: 'text-primary' }, t('claudeRecommends'), ' ' + keyOf(recI) + '. ', inline(own[recI].label), ': '))) : null,
@@ -106,7 +112,7 @@ export const interviewPage = () => {
         grid.node) : null,
       el('div', { 'data-answer': true, class: 'grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-7 gap-y-3 max-[1001px]:grid-cols-1' },
         el('div', { class: 'grid gap-2.5 pt-2' }, extras),
-        el('div', { class: 'grid gap-2 min-w-0' }, otherBox, note, strip)));
+        el('div', { class: 'grid gap-2 min-w-0' }, otherBox, otherAdd, note, noteAdd, strip)));
     const otherInput = inputs[own.length];
 
     function refresh() {
@@ -115,6 +121,7 @@ export const interviewPage = () => {
       state.dataset.done = String(done);
       for (const i of inputs) if (grid && grid.cards.has(i.value)) grid.cards.get(i.value).dataset.chosen = String(i.checked);
       otherBox.hidden = !otherInput.checked;
+      if (otherAdd) otherAdd.hidden = otherBox.hidden;
       strip.refresh();
       card.classList.remove('attention');
       updateFab();
@@ -132,10 +139,10 @@ export const interviewPage = () => {
       q, card, note, otherBox, choose,
       ids: own.map((o) => o.id),
       rec: recId,
-      // null when complete, else what is missing.
-      problem: () => {
+      // null when complete, else what is missing. `uploading`: a photo on its way into an empty "Other" box counts as its text.
+      problem: (uploading) => {
         if (!inputs.some((i) => i.checked)) return t('problemNone');
-        if (otherInput.checked && !otherBox.value.trim()) return t('problemOther');
+        if (otherInput.checked && !otherBox.value.trim() && !(uploading && imageBusy(otherBox))) return t('problemOther');
         return null;
       },
       done: () => inputs.some((i) => i.checked),
@@ -162,7 +169,7 @@ export const interviewPage = () => {
     };
   };
 
-  const fabCount = el('span', { class: 'text-[15px] text-muted whitespace-nowrap' });
+  const fabCount = el('span', { class: 'text-[15px] text-muted whitespace-nowrap max-sm:me-auto' });
   let cards = [];
 
   const store = storage('interview-draft:' + location.pathname);
@@ -195,36 +202,45 @@ export const interviewPage = () => {
   main.addEventListener('input', save);
   main.addEventListener('change', save);
 
-  // The answers of every card, or null after pointing at the first card that is not complete.
-  const collect = () => {
-    const missing = cards.find((c) => c.problem());
-    if (missing) {
-      missing.card.classList.add('attention');
-      missing.card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      say('warn', t('question', missing.q.n ?? '') + ' ' + missing.problem() + '.');
-      return null;
-    }
-    return cards.map((c) => c.text()).join('\n\n');
+  // True when every card is complete, else points at the first one that is not and drops a waiting send.
+  const complete = (uploading) => {
+    const missing = cards.find((c) => c.problem(uploading));
+    if (!missing) return true;
+    cancelWaiting();
+    missing.card.classList.add('attention');
+    missing.card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    say('warn', t('question', missing.q.n ?? '') + ' ' + missing.problem(uploading) + '.');
+    return false;
   };
+  // The answers of every card, or null when one is not complete.
+  const collect = () => (complete() ? cards.map((c) => c.text()).join('\n\n') : null);
   const copyAll = async () => {
+    if (uploadsRunning()) return say('warn', t('copyWhileUploading'));
     const text = collect();
     if (text == null) return;
     if (await copyText(text)) sayFor('ok', t('copiedAnswers', cards.length), 4000);
     else say('warn', t('copyFailed'));
   };
-  const sendBtn = el('button', { type: 'button', class: btnCls('primary'), onclick: () => sendAll() }, t('sendAnswers'), kbd(KEY_HINT, 'kbd-xs'));
-  const sendAll = async () => {
+  const sendBtn = el('button', { type: 'button', class: btnCls('primary'), onclick: () => sendAll() }, t('sendAnswers'), kbd(KEY_HINT, 'kbd-xs max-sm:hidden'));
+  // What no upload can complete is reported now, not after the wait.
+  const sendAll = () => (complete(uploadsRunning()) ? whenUploaded(postAll) : null);
+  const postAll = async () => {
+    if (sendBtn.disabled) return;
     const text = collect();
     if (text == null) return;
     sendBtn.disabled = true;
+    // No upload may start while the answers are on their way.
+    holdPage(true);
     try {
       await postText(text);
       store.set(null);
       sendBtn.textContent = t('sent');
       say('ok', t('sentToClaude'));
+      lockPage();
       closeTab();
     } catch (e) {
       sendBtn.disabled = false;
+      holdPage(false);
       say('warn', await copyText(text)
         ? t('sendFailedCopied')
         : t('sendFailedNoCopy'));
@@ -232,10 +248,14 @@ export const interviewPage = () => {
   };
   const submit = () => (sendMode ? (sendBtn.disabled ? null : sendAll()) : copyAll());
 
-  // The actions sit in the top bar; the message and the copy box inside are fixed under it (fab.js).
-  $('header .navbar').append(el('aside', { class: 'flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 ml-auto', 'aria-label': t('sendAnswers') }, notice, fabCount, acceptBtn,
+  // The actions sit in the top bar, or below 640 px in a bar fixed at the bottom of the window; the message and the copy box are fixed under the header (fab.js).
+  const bar = el('div', { class: 'contents max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:justify-end max-sm:gap-2 max-sm:px-4 max-sm:py-3 max-sm:bg-[var(--color-base-100)] max-sm:border-t max-sm:border-[var(--color-base-300)]' },
+    fabCount, acceptBtn,
     sendMode ? [el('button', { type: 'button', class: btnCls(), title: t('copyToPaste'), onclick: copyAll }, 'Copy'), sendBtn]
-      : el('button', { type: 'button', class: btnCls('primary'), onclick: copyAll }, t('copyAnswers'), kbd(KEY_HINT, 'kbd-xs'))));
+      : el('button', { type: 'button', class: btnCls('primary'), onclick: copyAll }, t('copyAnswers'), kbd(KEY_HINT, 'kbd-xs max-sm:hidden')));
+  roomFor(bar, true);
+  // Below 640 px the panel holds only fixed parts, so it takes no room in the header.
+  $('header .navbar').append(el('aside', { class: 'flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 ml-auto max-sm:absolute', 'aria-label': t('sendAnswers') }, notice, bar));
   shortcuts({ targets: () => cards.map((c) => c.card), helpSlot: $('#qnav'), keys: (sc) => interviewKeys(sc, { cards, submit }) });
   updateFab();
 

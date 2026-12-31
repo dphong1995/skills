@@ -9,17 +9,19 @@
 <kbd class="kbd kbd-xs">?</kbd>
 </button>
 </nav>
-  <aside class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 ml-auto" aria-label="Gửi câu trả lời">
+  <aside class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 ml-auto max-sm:absolute" aria-label="Gửi câu trả lời">
 <div class="fixed z-20 top-[calc(var(--head)+12px)] right-[max(var(--gutter),calc(50vw-var(--page-w)/2+var(--gutter)))] flex flex-col items-end gap-2">
 <p class="alert alert-soft block max-w-[min(24rem,calc(100vw-32px))] text-[15px] leading-normal px-3 py-2 shadow-lg empty:hidden" role="status">
 </p>
 <textarea id="out" class="textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2 w-[min(26rem,calc(100vw-32px))]! font-mono text-[13px]! max-h-[40vh] bg-code shadow-lg" readonly="" hidden="" aria-label="Nội dung để dán vào Claude">
 </textarea>
 </div>
-<span class="text-[15px] text-muted whitespace-nowrap">0/2 câu</span>
+<div class="contents max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-10 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:justify-end max-sm:gap-2 max-sm:px-4 max-sm:py-3 max-sm:bg-[var(--color-base-100)] max-sm:border-t max-sm:border-[var(--color-base-300)]">
+<span class="text-[15px] text-muted whitespace-nowrap max-sm:me-auto">0/2 câu</span>
 <button type="button" class="btn btn-sm h-auto min-h-9 px-4 text-[15px] " title="Chọn phương án Claude đề xuất cho các câu chưa chọn">Theo đề xuất</button>
-<button type="button" class="btn btn-sm h-auto min-h-9 px-4 text-[15px] btn-primary">Copy câu trả lời<kbd class="kbd kbd-xs">⌘ Enter</kbd>
+<button type="button" class="btn btn-sm h-auto min-h-9 px-4 text-[15px] btn-primary">Copy câu trả lời<kbd class="kbd kbd-xs max-sm:hidden">⌘ Enter</kbd>
 </button>
+</div>
 </aside>
 </div>
 </header>
@@ -209,10 +211,16 @@
 <p>Add two numbers.</p>
 </div>
 <ul class="grid gap-1 content-start">
-<li class="pl-[1.1em] -indent-[1.1em] before:inline-block before:w-[1.1em] before:indent-0 before:font-bold before:content-['+'] before:text-[var(--color-success)]">Simple</li>
+<li class="flex">
+<span class="flex-none w-[1.1em] font-bold text-[var(--color-success)]">+</span>
+<span class="min-w-0">Simple</span>
+</li>
 </ul>
 <ul class="grid gap-1 content-start">
-<li class="pl-[1.1em] -indent-[1.1em] before:inline-block before:w-[1.1em] before:indent-0 before:font-bold before:content-['−'] before:text-[var(--color-error)]">Slow</li>
+<li class="flex">
+<span class="flex-none w-[1.1em] font-bold text-[var(--color-error)]">−</span>
+<span class="min-w-0">Slow</span>
+</li>
 </ul>
 <div data-part="example" class="grid gap-1 content-start min-w-0 text-[15px] text-muted">
 <div class="grid gap-1.5 min-w-0" data-md-box="" data-md="">
@@ -236,11 +244,20 @@
 <p>Add with a guard, see <a href="#" class="font-mono text-[.86em] bg-code rounded px-[.3em] py-[.05em] wrap-anywhere link link-primary decoration-dotted underline-offset-2 hover:decoration-solid" title="Xem file">fixtures/code.ts:1-2</a>.</p>
 </div>
 <ul class="grid gap-1 content-start">
-<li class="pl-[1.1em] -indent-[1.1em] before:inline-block before:w-[1.1em] before:indent-0 before:font-bold before:content-['+'] before:text-[var(--color-success)]">Safe</li>
-<li class="pl-[1.1em] -indent-[1.1em] before:inline-block before:w-[1.1em] before:indent-0 before:font-bold before:content-['+'] before:text-[var(--color-success)]">Clear</li>
+<li class="flex">
+<span class="flex-none w-[1.1em] font-bold text-[var(--color-success)]">+</span>
+<span class="min-w-0">Safe</span>
+</li>
+<li class="flex">
+<span class="flex-none w-[1.1em] font-bold text-[var(--color-success)]">+</span>
+<span class="min-w-0">Clear</span>
+</li>
 </ul>
 <ul class="grid gap-1 content-start">
-<li class="pl-[1.1em] -indent-[1.1em] before:inline-block before:w-[1.1em] before:indent-0 before:font-bold before:content-['−'] before:text-[var(--color-error)]">More code</li>
+<li class="flex">
+<span class="flex-none w-[1.1em] font-bold text-[var(--color-error)]">−</span>
+<span class="min-w-0">More code</span>
+</li>
 </ul>
 <div data-part="example" class="grid gap-1 content-start min-w-0 text-[15px] text-muted">
 <div class="grid gap-1.5 min-w-0" data-md-box="" data-md="">
@@ -263,10 +280,16 @@
 <p>Add on demand.</p>
 </div>
 <ul class="grid gap-1 content-start">
-<li class="pl-[1.1em] -indent-[1.1em] before:inline-block before:w-[1.1em] before:indent-0 before:font-bold before:content-['+'] before:text-[var(--color-success)]">Flexible</li>
+<li class="flex">
+<span class="flex-none w-[1.1em] font-bold text-[var(--color-success)]">+</span>
+<span class="min-w-0">Flexible</span>
+</li>
 </ul>
 <ul class="grid gap-1 content-start">
-<li class="pl-[1.1em] -indent-[1.1em] before:inline-block before:w-[1.1em] before:indent-0 before:font-bold before:content-['−'] before:text-[var(--color-error)]">Odd</li>
+<li class="flex">
+<span class="flex-none w-[1.1em] font-bold text-[var(--color-error)]">−</span>
+<span class="min-w-0">Odd</span>
+</li>
 </ul>
 <div data-part="example" class="grid gap-1 content-start min-w-0 text-[15px] text-muted">
 <div class="grid gap-1.5 min-w-0" data-md-box="" data-md="">
@@ -353,7 +376,7 @@
 </article>
 </main>
 
-<div hidden="" class="bg-hl text-inherit rounded-[2px] cursor-pointer data-[active=true]:bg-hl-active flex-1 min-w-0 text-[15px] font-semibold text-muted grid gap-1.5 border border-base-300 rounded-box bg-surf p-2 my-1.5 flex items-start gap-2 flex-1 min-w-0 text-[15px] text-muted wrap-anywhere btn btn-xs text-[13px]  btn-ghost text-muted font-normal relative m-0 grid justify-items-center gap-px block h-16 w-auto max-w-40 object-contain rounded-md border border-base-300 cursor-zoom-in font-mono text-[13px] text-muted btn btn-circle btn-xs absolute -top-1.5 -right-1.5 size-5 min-h-0 p-0 font-mono text-[.86em] bg-code rounded px-[.3em] py-[.05em] wrap-anywhere grid gap-2 bg-surf border-l-[3px] border-base-300 rounded-r-lg px-4 py-2.5 table text-[14.5px] [&amp;_thead]:whitespace-normal [&amp;_th]:align-top [&amp;_td]:align-top [&amp;_th]:px-3.5 [&amp;_td]:px-3.5 [&amp;_th]:py-2 [&amp;_td]:py-2 [&amp;_thead_tr]:bg-surf [&amp;_th]:text-strong overflow-x-auto border border-base-300 rounded-[10px] textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2 btn btn-sm h-auto min-h-9 px-4 text-[15px]  btn btn-sm h-auto min-h-9 px-4 text-[15px] btn-primary btn btn-xs text-[13px] btn-ghost text-primary whitespace-nowrap">
+<div hidden="" class="bg-hl text-inherit rounded-[2px] cursor-pointer data-[active=true]:bg-hl-active flex-1 min-w-0 text-[15px] font-semibold text-muted grid gap-1.5 border border-base-300 rounded-box bg-surf p-2 my-1.5 flex items-start gap-2 flex-1 min-w-0 text-[15px] text-muted wrap-anywhere btn btn-xs text-[13px]  btn-ghost text-muted font-normal relative m-0 grid justify-items-center gap-px block h-16 w-auto max-w-40 object-contain rounded-md border border-base-300 cursor-zoom-in font-mono text-[13px] text-muted btn btn-circle btn-xs absolute -top-1.5 -right-1.5 size-5 min-h-0 p-0 font-mono text-[.86em] bg-code rounded px-[.3em] py-[.05em] wrap-anywhere grid gap-2 bg-surf border-l-[3px] border-base-300 rounded-r-lg px-4 py-2.5 table text-[14.5px] [&amp;_thead]:whitespace-normal [&amp;_th]:align-top [&amp;_td]:align-top [&amp;_th]:px-3.5 [&amp;_td]:px-3.5 [&amp;_th]:py-2 [&amp;_td]:py-2 [&amp;_thead_tr]:bg-surf [&amp;_th]:text-strong overflow-x-auto border border-base-300 rounded-[10px] textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2 btn btn-sm h-auto min-h-9 px-4 text-[15px]  btn btn-sm h-auto min-h-9 px-4 text-[15px] btn-primary btn btn-xs text-[13px] btn-ghost text-primary whitespace-nowrap justify-self-start">
 </div>
 <dialog class="modal">
 <div class="modal-box bg-surf border border-base-300 p-0 w-[min(1400px,calc(100vw-32px))] max-w-none h-[calc(100vh-48px)] max-h-none grid grid-rows-[auto_minmax(0,1fr)] overflow-hidden">

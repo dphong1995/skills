@@ -32,7 +32,6 @@ export const CAP_TEXT = 'min-w-0 wrap-anywhere';
 // daisyUI lays an alert's children out as columns; `block` keeps its text flowing as one paragraph.
 export const CALLOUT = 'alert alert-warning block bg-transparent text-base-content text-[16px] leading-[1.65] border-0 border-l-[3px] border-solid border-l-[var(--color-warning)] rounded-none shadow-none pl-3.5 pr-0 py-1';
 export const LIST = 'm-0 pl-[1.3em] grid gap-0.5';
-export const PC = 'pl-[1.1em] -indent-[1.1em] before:inline-block before:w-[1.1em] before:indent-0 before:font-bold';
 export const TEXTAREA = 'textarea w-full min-h-0 resize-y text-[16px] leading-normal px-3 py-2';
 // Markdown blocks built late (markdown.js, context.js), also listed in the class carrier (viewer.js).
 export const TABLE = 'table text-[14.5px] [&_thead]:whitespace-normal [&_th]:align-top [&_td]:align-top [&_th]:px-3.5 [&_td]:px-3.5 [&_th]:py-2 [&_td]:py-2 [&_thead_tr]:bg-surf [&_th]:text-strong';
@@ -40,6 +39,8 @@ export const TABLE_WRAP = 'overflow-x-auto border border-base-300 rounded-[10px]
 export const QUOTE = 'grid gap-2 bg-surf border-l-[3px] border-base-300 rounded-r-lg px-4 py-2.5';
 export const btnCls = (kind, small) => ['btn', small ? 'btn-xs text-[13px]' : 'btn-sm h-auto min-h-9 px-4 text-[15px]',
   kind === 'primary' ? 'btn-primary' : kind === 'file' ? 'btn-ghost text-primary whitespace-nowrap' : ''].join(' ');
+// A finger rather than a mouse.
+export const coarse = () => matchMedia('(pointer: coarse)').matches;
 const MAC = /Mac|iP/.test(navigator.platform);
 export const KEY_HINT = MAC ? '⌘ Enter' : 'Ctrl Enter';
 export const KEY_HINT_SHIFT = MAC ? '⌘⇧ Enter' : 'Ctrl Shift Enter';

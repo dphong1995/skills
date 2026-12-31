@@ -9,6 +9,7 @@ export const SKILL = join(HERE, '..', '..');
 export const TESTS = join(SKILL, 'tests');
 export const FIXTURES = join(TESTS, 'fixtures');
 export const SCRIPT = join(SKILL, 'assets', 'render-interview.mjs');
+export const USAGE = 'Usage: node render-interview.mjs <round.json | document.md> <out.html> [--serve | --open] [--phone | --mac] [--lang vi|en]';
 
 // A fresh directory under tests/out/<name> for one test file's output.
 export const outDir = (name) => {
@@ -20,8 +21,13 @@ export const outDir = (name) => {
 
 // bin: 'fakebin' (open succeeds) or 'failbin' (open fails, the script exits 4).
 // The child gets a fixed CLAUDE_HOME (the Vietnamese fixture unless `claudeHome` is given), so the page language never follows the developer's own settings.
-const run = (src, out, args, { cwd = TESTS, bin = 'fakebin', claudeHome = join(FIXTURES, 'claude-home-vi') } = {}) => [process.execPath, [SCRIPT, ...(src ? [src] : []), ...(out ? [out] : []), ...args],
-  { cwd, env: { ...process.env, CLAUDE_HOME: claudeHome, PATH: join(HERE, bin) + ':' + process.env.PATH } }];
+// The developer's Remote Control variable is dropped; `env` is merged on top.
+const run = (src, out, args, { cwd = TESTS, bin = 'fakebin', claudeHome = join(FIXTURES, 'claude-home-vi'), env = {} } = {}) => {
+  const base = { ...process.env };
+  delete base.CLAUDE_CODE_BRIDGE_SESSION_ID;
+  return [process.execPath, [SCRIPT, ...(src ? [src] : []), ...(out ? [out] : []), ...args],
+    { cwd, env: { ...base, CLAUDE_HOME: claudeHome, PATH: join(HERE, bin) + ':' + process.env.PATH, ...env } }];
+};
 
 // Runs the script to the end without serving (a file page, --open, or an error case).
 export const render = (src, out, args = [], opts) => {
@@ -30,25 +36,35 @@ export const render = (src, out, args = [], opts) => {
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 
-// Starts --serve; `url` resolves to the served address, `done` to { code, stdout, stderr } when the script exits.
+// Starts --serve; `url` resolves to the served address, `phone` to the PHONE link, `done` to { code, stdout, stderr } when the script exits.
+// `opts.flag` replaces `--serve` (`--open` with `--phone` serves too). `kill(signal)` defaults to SIGTERM.
 // `opts.timeout` (default 20 s): after it the child is killed and `done` rejects with the last stderr lines.
 export const serve = (src, out, opts) => {
-  const [cmd, a, o] = run(src, out, ['--serve', ...((opts && opts.args) || [])], opts);
+  const [cmd, a, o] = run(src, out, [(opts && opts.flag) || '--serve', ...((opts && opts.args) || [])], opts);
   const p = spawn(cmd, a, o);
   let stdout = '', stderr = '';
   let gotUrl;
   const url = new Promise((r, no) => { gotUrl = { r, no }; });
   url.catch(() => {});
-  p.stdout.on('data', (d) => { stdout += d; const m = /Serving (\S+)/.exec(stdout); if (m) gotUrl.r(m[1]); });
+  let gotPhone;
+  const phone = new Promise((r, no) => { gotPhone = { r, no }; });
+  phone.catch(() => {});
+  p.stdout.on('data', (d) => {
+    stdout += d;
+    const m = /Serving (\S+)/.exec(stdout);
+    if (m) gotUrl.r(m[1]);
+    const ph = /PHONE (\S+)\n/.exec(stdout);
+    if (ph) gotPhone.r(ph[1]);
+  });
   p.stderr.on('data', (d) => { stderr += d; });
   const done = new Promise((r, no) => {
     const timer = setTimeout(() => { p.kill(); no(new Error(`serve timed out; stderr: ${stderr.trim().split('\n').slice(-5).join(' | ')}`)); }, (opts && opts.timeout) || 20000);
-    p.on('exit', (code) => { clearTimeout(timer); if (!/Serving/.test(stdout)) gotUrl.no(new Error('exited ' + code + ' ' + stderr)); r({ code, stdout, stderr }); });
+    p.on('exit', (code) => { clearTimeout(timer); if (!/Serving/.test(stdout)) gotUrl.no(new Error('exited ' + code + ' ' + stderr)); gotPhone.no(new Error('exited ' + code + ' ' + stderr)); r({ code, stdout, stderr }); });
   });
   done.catch(() => {});
   // The decision a finished run printed: { code, src, lines }.
   const answers = async () => { const r = await done; return { code: r.code, ...parseAnswers(r.stdout) }; };
-  return { url, done, answers, kill: () => p.kill() };
+  return { url, phone, done, answers, kill: (signal) => p.kill(signal) };
 };
 
 // The lines of a finished run after "ANSWERS <src>": { src, lines }, or null when there is no answer.

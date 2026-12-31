@@ -1,5 +1,6 @@
 import { btnCls, el, kbd, modal } from './dom.js';
 import { say } from './fab.js';
+import { cancelWaiting, uploadsRunning, whenUploaded } from './images.js';
 import { keyName } from './keys.js';
 import { t } from './i18n.js';
 
@@ -22,13 +23,18 @@ export const sendChooser = ({ count, send, busy }) => {
     choose(k === 'd' ? 'Approve' : 'Revise');
   });
   document.body.append(dialog);
-  return (decision) => {
+  const submit = (decision) => {
     if (busy()) return;
     const n = count();
     if (n) {
+      // The decision is being picked again: the one waiting for an upload must not go.
+      cancelWaiting();
       title.textContent = t('chooserTitle', n);
       dialog.showModal();
-    } else if (decision === 'Approve') send('Approve');
+    // A photo still on its way may be the first note, so look again once it is there.
+    } else if (uploadsRunning()) whenUploaded(() => submit(decision));
+    else if (decision === 'Approve') send('Approve');
     else say('warn', t('chooserEmpty'));
   };
+  return submit;
 };

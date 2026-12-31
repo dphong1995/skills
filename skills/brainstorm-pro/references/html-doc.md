@@ -12,6 +12,8 @@ belongs to.
 
 ## Showing a document
 
+With Remote Control connected (exit 5) or the user on their phone, read `phone.md` first: it replaces the foreground call below and how the user gets the page.
+
 - **The user decides something** (approve a spec or design, pick tickets, comment): serve it, in
   a foreground `Bash` call with `timeout: 600000`:
   `node ~/.claude/skills/brainstorm-pro/assets/render-interview.mjs <file.md> <scratchpad>/review-<slug>/review-NN.html --serve`
@@ -89,4 +91,5 @@ The quote of a `→` or `⇒` line is the rendered text, not the `.md` source.
 After 10 minutes Claude Code moves the command to the background: end the turn with one line (the
 document and the page path); the answer arrives as the task's notification. Exit 1 or 3 → `open`
 the page file and say in one line that the buttons copy the text to paste. Exit 4 (no browser) →
-give the `.md` path and a short summary in chat, and take the answer from chat.
+give the `.md` path and a short summary in chat, and take the answer from chat. Exit 5 (Remote Control
+is connected) or 6 (no phone link) → `phone.md`.

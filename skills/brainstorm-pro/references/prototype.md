@@ -30,6 +30,10 @@ Use a `prototype` when the options differ in motion, interaction, personality or
 
 The `.proto-picker` markup, CSS and wiring are copied verbatim and stay identical across runs. Do not restyle them. The shipped harness already wraps `history.replaceState` in `try/catch` (it throws on a `blob:http://` page); keep that. Two allowed changes only: set `data-position="top"` when a variant occupies the bottom-center of the screen; drop the replay button and the divider when no variant animates.
 
+## Served page
+
+A served interview page opens the prototype in an opaque origin (a `sandbox` Content-Security-Policy): no `localStorage`, no cookies, no requests back to the page.
+
 ## Variant JS
 
 Never put a `<script>` inside variant HTML: `innerHTML` does not run it. Interaction goes in the harness's one shared `<script>`, in the marked region, as listeners delegated on `document` and keyed by `data-*` attributes. On-mount work hooks a delegated `animationstart`.

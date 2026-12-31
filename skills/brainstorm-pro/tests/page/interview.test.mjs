@@ -74,18 +74,6 @@ describe('interview page', () => {
     return out;
   })()`);
   const protoChecks = (r) => { assert.equal(r.n, 1); assert.ok(r.hint); assert.equal(r.none, 0); };
-  // Stubbed window.open: asserts the call gets a blob URL and 'noopener'.
-  const protoClick = async () => {
-    await b.eval('window.__opened = []; window.open = (u, t, f) => { window.__opened.push([u, t, f]); return null; }');
-    protoChecks(await protoButton());
-    const opened = await b.eval('window.__opened');
-    assert.equal(opened.length, 1);
-    assert.ok(opened[0][0].startsWith('blob:'));
-    assert.equal(opened[0][2], 'noopener');
-    const text = await b.eval(`fetch(window.__opened[0][0]).then((x) => x.text())`);
-    assert.ok(text.includes('proto-picker') && text.includes('data-variant="Quiet"'));
-    assert.equal(await checked('q01'), '');
-  };
   // Real click: follows the new tab through the browser's CDP target list, headless, no window.
   const protoClickReal = async () => {
     const list = async () => (await (await fetch(`http://127.0.0.1:${b.port}/json/list`)).json()).filter((t) => t.type === 'page');
@@ -114,9 +102,14 @@ describe('interview page', () => {
     }
     assert.equal(await checked('q01'), '');
   };
-  it('prototype button opens a tab and picks nothing', async () => {
+  it('the prototype link of a served page opens a tab and picks nothing', async () => {
     await fresh();
-    await protoClick();
+    const r = await b.eval(`(() => { const a = document.querySelector('#card-q01 a[target=_blank].btn');
+      a.addEventListener('click', (e) => e.preventDefault()); a.click();
+      return { text: a.textContent, rel: a.rel, path: new URL(a.href).pathname === location.pathname + 'proto/q01',
+        hint: document.querySelector('#card-q01').textContent.includes('Lật bằng 1–3, ←/→, R ở tab mới; chọn ở đây.'), none: document.querySelectorAll('#card-q02 a[target=_blank].btn').length }; })()`);
+    assert.deepEqual(r, { text: 'Mở prototype ↗', rel: 'noopener', path: true, hint: true, none: 0 });
+    assert.equal(await checked('q01'), '');
   });
   it('picks an option from a card click and from the strip button', async () => {
     await fresh();
@@ -495,7 +488,7 @@ describe('interview page layout', () => {
     const r = await lb.eval(`(() => {
       const c = document.querySelector('#card-q01');
       const parts = ['header', '[data-why]', '[data-undo]', '[data-context]'].map((s) => c.querySelector(s))
-        .concat([...c.querySelectorAll('button')].find((x) => x.textContent === 'Mở prototype ↗'), ['[data-rec-why]', '[data-options]', '[data-answer]'].map((s) => c.querySelector(s)));
+        .concat([...c.querySelectorAll('.btn')].find((x) => x.textContent === 'Mở prototype ↗'), ['[data-rec-why]', '[data-options]', '[data-answer]'].map((s) => c.querySelector(s)));
       const kind = (x) => x.matches('.alert-warning') ? 'note' : x.matches('[data-md-box]') ? 'p' : x.querySelector(':scope > table') ? 'table'
         : x.querySelector('iframe[data-mock]') ? 'mockup' : x.querySelector('[data-mmd], figcaption') && x.querySelector('figcaption').textContent.startsWith('Flow') ? 'mermaid'
         : x.querySelector('figcaption').textContent.startsWith('Before and after') ? 'diff' : x.querySelector('figcaption').textContent.startsWith('Tiny image') ? 'img' : 'code';
@@ -510,7 +503,8 @@ describe('interview page layout', () => {
 
   it('shows every pro and con without a click', async () => {
     await open();
-    const want = round().questions[0].options.flatMap((o) => [...o.pros, ...o.cons]).concat(four.flatMap((o) => [...o.pros, ...o.cons]));
+    const signed = (o) => [...o.pros.map((p) => '+' + p), ...o.cons.map((c) => '−' + c)];
+    const want = [...round().questions[0].options, ...four].flatMap(signed);
     const seen = await lb.eval(`[...document.querySelectorAll('main [data-options] li')].filter((li) => li.checkVisibility()).map((li) => li.textContent)`);
     assert.deepEqual(want.filter((w) => !seen.includes(w)), []);
   });

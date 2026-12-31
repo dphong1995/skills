@@ -1,4 +1,4 @@
-import { el, PC } from './dom.js';
+import { el } from './dom.js';
 import { inline } from './text.js';
 import { mdBox } from './markdown.js';
 import { codeBlock, mockBlock } from './blocks.js';
@@ -7,8 +7,10 @@ import { t } from './i18n.js';
 const KEYS = 'ABCDEFGHIJ';
 export const keyOf = (i) => KEYS[i] || String(i + 1);
 
-const signList = (items, sign) => (items && items.length
-  ? el('ul', { class: 'grid gap-1 content-start' }, items.map((x) => el('li', { class: PC + ' ' + sign }, inline(x)))) : null);
+// The sign is a real element: as a ::before it did not show on an iPhone.
+const signList = (items, sign, color) => (items && items.length
+  ? el('ul', { class: 'grid gap-1 content-start' }, items.map((x) => el('li', { class: 'flex' },
+    el('span', { class: 'flex-none w-[1.1em] font-bold ' + color, text: sign }), el('span', { class: 'min-w-0' }, inline(x))))) : null);
 
 // The rows of one option card, in reading order; a row the option does not use is null.
 const rows = (o, i, input, recommended) => [
@@ -19,8 +21,8 @@ const rows = (o, i, input, recommended) => [
       recommended ? el('span', { 'data-rec': true, class: 'text-[13px] font-semibold text-primary whitespace-nowrap', text: t('recommended') }) : null)),
   o.means ? mdBox(o.means) : null,
   o.mockup || o.code ? el('div', { class: 'grid gap-2 content-start min-w-0' }, o.mockup ? mockBlock(o.mockup) : null, o.code ? codeBlock(o.code) : null) : null,
-  signList(o.pros, "before:content-['+'] before:text-[var(--color-success)]"),
-  signList(o.cons, "before:content-['−'] before:text-[var(--color-error)]"),
+  signList(o.pros, '+', 'text-[var(--color-success)]'),
+  signList(o.cons, '−', 'text-[var(--color-error)]'),
   o.example || o.effort ? el('div', { 'data-part': 'example', class: 'grid gap-1 content-start min-w-0 text-[15px] text-muted' },
     o.example ? mdBox(o.example, el('strong', { text: t('example') })) : null,
     o.effort ? el('p', {}, el('strong', { text: t('effort') }), inline(o.effort)) : null) : null,
