@@ -37,6 +37,8 @@ const small = () => b.eval(`[...document.querySelectorAll('.btn, #qnav a')].filt
   .map((x) => x.textContent + ' ' + x.getBoundingClientRect().height)`);
 // The fixed bar: the parent of the panel's buttons.
 const BAR = `document.querySelector('aside button').parentElement`;
+// On the review page the panel's first button is the general note's.
+const REVIEW_BAR = `[...document.querySelectorAll('aside button')].pop().parentElement`;
 
 describe('the interview page on a phone', () => {
   let s;
@@ -73,6 +75,24 @@ describe('the interview page on a phone', () => {
     await b.eval(`(() => { document.activeElement.blur(); const t = document.querySelector('#q01-note'); scrollBy({ top: t.getBoundingClientRect().bottom - innerHeight, behavior: 'instant' }); t.focus(); t.scrollIntoView({ block: 'nearest' }); })()`);
     await still(b);
     assert.ok(await b.eval(`document.querySelector('#q01-note').getBoundingClientRect().bottom <= ${BAR}.getBoundingClientRect().top`));
+  });
+
+  it('hides the bottom bar while the keyboard is open', async () => {
+    const hidden = () => b.eval(`getComputedStyle(${BAR}).visibility === 'hidden'`);
+    // The keyboard takes the lower part of the window.
+    const keyboard = (open) => b.resize(PHONE.width, open ? 480 : PHONE.height);
+    await b.eval(`document.querySelector('#q02-note').focus()`);
+    assert.equal(await hidden(), false, 'a focused box without a keyboard');
+    try {
+      await keyboard(true);
+      await b.until(`getComputedStyle(${BAR}).visibility === 'hidden'`);
+      await b.eval('document.activeElement.blur()');
+      await b.until(`getComputedStyle(${BAR}).visibility !== 'hidden'`, { what: 'the bar in a low window with no focused box' });
+      await b.eval(`document.querySelector('#q02-note').focus()`);
+      await b.until(`getComputedStyle(${BAR}).visibility === 'hidden'`);
+    } finally { await keyboard(false); }
+    await b.until(`getComputedStyle(${BAR}).visibility !== 'hidden'`);
+    await b.eval('document.activeElement.blur()');
   });
 
   it('makes every button and question link at least 44 px high', async () => {
@@ -115,6 +135,24 @@ describe('the review page on a phone', () => {
   let s;
   before(async () => { s = await review('review'); await b.eval(PASSAGE_HELPERS); });
   after(() => { s.kill(); });
+
+  it('hides the bottom bar while the keyboard is open', async () => {
+    const hidden = () => b.eval(`getComputedStyle(${REVIEW_BAR}).visibility === 'hidden'`);
+    // The keyboard takes the lower part of the window.
+    const keyboard = (open) => b.resize(PHONE.width, open ? 480 : PHONE.height);
+    await b.eval(`document.querySelector('[aria-label="Góp ý: Chung"]').focus()`);
+    assert.equal(await hidden(), false, 'a focused box without a keyboard');
+    try {
+      await keyboard(true);
+      await b.until(`getComputedStyle(${REVIEW_BAR}).visibility === 'hidden'`);
+      await b.eval('document.activeElement.blur()');
+      await b.until(`getComputedStyle(${REVIEW_BAR}).visibility !== 'hidden'`, { what: 'the bar in a low window with no focused box' });
+      await b.eval(`document.querySelector('[aria-label="Góp ý: Chung"]').focus()`);
+      await b.until(`getComputedStyle(${REVIEW_BAR}).visibility === 'hidden'`);
+    } finally { await keyboard(false); }
+    await b.until(`getComputedStyle(${REVIEW_BAR}).visibility !== 'hidden'`);
+    await b.eval('document.activeElement.blur()');
+  });
 
   it('makes every button and section link at least 44 px high', async () => {
     assert.ok(await b.eval(`document.querySelectorAll('#qnav a').length`) > 0);

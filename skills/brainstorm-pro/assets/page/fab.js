@@ -1,4 +1,4 @@
-import { $, el, RING, TEXTAREA, writeClipboard } from './dom.js';
+import { $, coarse, el, RING, TEXTAREA, writeClipboard } from './dom.js';
 import { markAnswered } from './leave.js';
 import { t } from './i18n.js';
 
@@ -52,12 +52,31 @@ export const lockPage = (...others) => {
   for (const b of document.querySelectorAll('aside button, [data-adders] button')) b.disabled = true;
 };
 export const isLocked = () => pageSent;
+// On a touch screen a fixed `bar` is hidden while the keyboard is open: iOS draws its own buttons over it. The keyboard is open when a box has the
+// focus and the visible height is well under the tallest seen at this width (a focus alone can come without a keyboard, after the photo picker).
+const hideWhileTyping = (bar) => {
+  if (!coarse()) return;
+  const view = window.visualViewport;
+  const tallest = {};
+  const update = () => {
+    const height = view.height * view.scale;
+    tallest[innerWidth] = Math.max(tallest[innerWidth] || 0, height);
+    const typing = document.activeElement.matches('textarea:not([readonly])') && height < tallest[innerWidth] * 0.8;
+    bar.style.visibility = typing && getComputedStyle(bar).position === 'fixed' ? 'hidden' : '';
+  };
+  update();
+  view.addEventListener('resize', update);
+  for (const type of ['focusin', 'focusout']) document.addEventListener(type, () => setTimeout(update));
+};
 // While `bar` is fixed at the bottom of the window, a box scrolled into view stays above it; `pad` also ends the page with room for it.
-export const roomFor = (bar, pad) => new ResizeObserver(() => {
-  const room = getComputedStyle(bar).position === 'fixed' ? bar.offsetHeight + 12 + 'px' : '';
-  document.documentElement.style.scrollPaddingBottom = room;
-  if (pad) document.body.style.paddingBottom = room;
-}).observe(bar);
+export const roomFor = (bar, pad) => {
+  hideWhileTyping(bar);
+  new ResizeObserver(() => {
+    const room = getComputedStyle(bar).position === 'fixed' ? bar.offsetHeight + 12 + 'px' : '';
+    document.documentElement.style.scrollPaddingBottom = room;
+    if (pad) document.body.style.paddingBottom = room;
+  }).observe(bar);
+};
 // A message that clears itself after `ms`, unless something else has replaced it.
 export const sayFor = (kind, text, ms) => {
   say(kind, text);
