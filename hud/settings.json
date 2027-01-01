@@ -48,7 +48,6 @@
       "detail": [
         "missionBoard",
         "contextWarning",
-        "payloadWarning",
         "updateHint",
         "todos"
       ]
